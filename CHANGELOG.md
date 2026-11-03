@@ -10,6 +10,7 @@ SECURITY ADVISORIES:
 BUG FIXES:
 
 - Downloading metadata of a provider from a network mirror now bounds the read bytes based on the received `Content-Length` header ([#4881](https://github.com/opentofu/opentofu/pull/4881))
+- Interruption during backend configuration prompt now is handled correctly. ([#4755](https://github.com/opentofu/opentofu/pull/4755))
 
 ## 1.13.10
 
