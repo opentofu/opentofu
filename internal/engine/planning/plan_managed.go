@@ -15,6 +15,7 @@ import (
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/engine/internal/exec"
+	"github.com/opentofu/opentofu/internal/lang/contextstop"
 	"github.com/opentofu/opentofu/internal/lang/eval"
 	"github.com/opentofu/opentofu/internal/lang/evalchecks"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
@@ -411,6 +412,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 	if cb := tracer.StartManagedResourceInstanceObjectPlanChanges; cb != nil {
 		planChangesCtx = cb(ctx, inst.Addr.CurrentObject(), current.Value, configVal)
 	}
+	diags = diags.Append(contextstop.CheckStop(planChangesCtx))
 	planResp, planDiags := resourceType.PlanChanges(planChangesCtx, &resources.ManagedResourcePlanRequest{
 		Current:            current,
 		DesiredValue:       configVal,
@@ -421,6 +423,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		if cb := tracer.EndManagedResourceInstanceObjectPlanChanges; cb != nil {
 			cb(planChangesCtx, inst.Addr.CurrentObject(), plans.NoOp, current.Value, cty.DynamicVal, diags)
 		}
+		diags = diags.Append(contextstop.CheckStop(planChangesCtx))
 		return ret, diags
 	}
 
@@ -650,6 +653,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		}
 		cb(planChangesCtx, inst.Addr.CurrentObject(), plannedAction, current.Value, plannedVal, diags)
 	}
+	diags = diags.Append(contextstop.CheckStop(planChangesCtx))
 
 	return ret, diags
 }
@@ -1083,6 +1087,7 @@ func processImport(
 	if cb := tracer.EndManagedResourceInstanceObjectImport; cb != nil {
 		cb(importCtx, addr)
 	}
+	diags = diags.Append(contextstop.CheckStop(importCtx))
 
 	// Fake updatedState for refresh
 	importStateFull := &states.ResourceInstanceObjectFullSrc{
@@ -1132,6 +1137,7 @@ func (p *planGlue) processRefresh(
 	if cb := tracer.StartManagedResourceInstanceObjectRefresh; cb != nil {
 		refreshCtx = cb(ctx, addr, prevValueForTracing)
 	}
+	diags = diags.Append(contextstop.CheckStop(refreshCtx))
 
 	prevState, moreDiags := resourceType.RefreshState(refreshCtx, prevState, addr)
 	diags = diags.Append(moreDiags)
@@ -1142,6 +1148,7 @@ func (p *planGlue) processRefresh(
 	if cb := tracer.EndManagedResourceInstanceObjectRefresh; cb != nil {
 		cb(refreshCtx, addr, prevValueForTracing, prevState.Value, diags)
 	}
+	diags = diags.Append(contextstop.CheckStop(refreshCtx))
 
 	if prevState.Value.IsNull() {
 		// Object no longer exists
