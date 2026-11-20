@@ -16,6 +16,7 @@ import (
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/checks"
 	"github.com/opentofu/opentofu/internal/engine/internal/exec"
+	"github.com/opentofu/opentofu/internal/lang/contextstop"
 	"github.com/opentofu/opentofu/internal/lang/eval"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/resources"
@@ -95,6 +96,7 @@ func (ops *execOperations) DataRead(
 	if cb := tracer.StartDataResourceInstanceRead; cb != nil {
 		ctx = cb(ctx, desired.Addr)
 	}
+	diags = diags.Append(contextstop.CheckStop(ctx))
 
 	resp, readDiags := resourceType.Read(ctx, &resources.DataResourceReadRequest{
 		ResourceAddress: desired.Addr,
@@ -109,6 +111,7 @@ func (ops *execOperations) DataRead(
 			if ret.State != nil {
 				resultVal = ret.State.Value
 			}
+			diags = diags.Append(contextstop.CheckStop(ctx))
 			cb(ctx, desired.Addr, resultVal, diags)
 		}()
 	}
