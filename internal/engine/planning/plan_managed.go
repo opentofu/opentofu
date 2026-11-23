@@ -396,6 +396,9 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		planChangesCtx = cb(ctx, inst.Addr.CurrentObject(), current.Value, configVal)
 	}
 	diags = diags.Append(contextstop.CheckStop(planChangesCtx))
+	if diags.HasErrors() {
+		return ret, diags
+	}
 	planResp, planDiags := resourceType.PlanChanges(planChangesCtx, &resources.ManagedResourcePlanRequest{
 		Current:            current,
 		DesiredValue:       configVal,
@@ -1086,6 +1089,9 @@ func processRefresh(
 		refreshCtx = cb(ctx, addr, prevValueForTracing)
 	}
 	diags = diags.Append(contextstop.CheckStop(refreshCtx))
+	if diags.HasErrors() {
+		return nil, nil, diags
+	}
 
 	prevState, moreDiags := resourceType.RefreshState(refreshCtx, prevState, addr)
 	diags = diags.Append(moreDiags)
