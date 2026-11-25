@@ -11,6 +11,7 @@ SECURITY ADVISORIES:
 BUG FIXES:
 
 - Downloading metadata of a provider from a network mirror now bounds the read bytes based on the received `Content-Length` header ([#4882](https://github.com/opentofu/opentofu/pull/4882))
+- Fix regression in provider configuration parallelization. ([#4877](https://github.com/opentofu/opentofu/pull/4877))
 
 ## 1.12.12
 
