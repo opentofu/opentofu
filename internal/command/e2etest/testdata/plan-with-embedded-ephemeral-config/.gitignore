@@ -1,0 +1,2 @@
+# TestPlanShowWithEmbeddedSchema uses this directory with "tofu init -plugin-dir=..."
+cache/*
