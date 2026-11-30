@@ -17,6 +17,7 @@ import (
 	"github.com/hashicorp/hcl/v2/ext/typeexpr"
 	"github.com/hashicorp/hcl/v2/gohcl"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/zclconf/go-cty-debug/ctydebug"
 	ctyyaml "github.com/zclconf/go-cty-yaml"
 	"github.com/zclconf/go-cty/cty"
 	"github.com/zclconf/go-cty/cty/function"
@@ -638,6 +639,106 @@ func TestMissingTypeConversion(t *testing.T) {
 			_, _, diags = typeCtx.TypeConstraintWithDefaults(expr)
 			if !diags.HasErrors() {
 				t.Error("Expected errors")
+			}
+		})
+	}
+}
+
+// https://github.com/opentofu/opentofu/issues/4630
+func TestDynamicTypeFunctionParams(t *testing.T) {
+	cases := []struct {
+		name     string
+		file     string
+		params   []cty.Value
+		expected cty.Value
+	}{{
+		name: "no type specified",
+		file: `function "test" {
+			parameter "a" {}
+			return = 10
+		}`,
+		params:   []cty.Value{cty.DynamicVal},
+		expected: cty.NumberIntVal(10),
+	}, {
+		name: "any type specified",
+		file: `function "test" {
+			parameter "a" { type = any }
+			return = 10
+		}`,
+		params:   []cty.Value{cty.DynamicVal},
+		expected: cty.NumberIntVal(10),
+	}, {
+		name: "variadic no type specified",
+		file: `function "test" {
+			parameter "a" { variadic = true }
+			return = 10
+		}`,
+		params:   []cty.Value{cty.DynamicVal},
+		expected: cty.NumberIntVal(10),
+	}, {
+		name: "variadic any type specified",
+		file: `function "test" {
+			parameter "a" {
+				type = any
+				variadic = true
+			}
+			return = 10
+		}`,
+		params:   []cty.Value{cty.DynamicVal},
+		expected: cty.NumberIntVal(10),
+	}, {
+		name: "no type specified passthrough",
+		file: `function "test" {
+			parameter "a" {}
+			return = param.a
+		}`,
+		params:   []cty.Value{cty.DynamicVal},
+		expected: cty.DynamicVal,
+	}, {
+		name: "any type specified passthrough",
+		file: `function "test" {
+			parameter "a" { type = any }
+			return = param.a
+		}`,
+		params:   []cty.Value{cty.DynamicVal},
+		expected: cty.DynamicVal,
+	}, {
+		name: "variadic no type specified passthrough",
+		file: `function "test" {
+			parameter "a" { variadic = true }
+			return = param.a
+		}`,
+		params:   []cty.Value{cty.DynamicVal, cty.NumberIntVal(10)},
+		expected: cty.ListVal([]cty.Value{cty.DynamicVal, cty.NumberIntVal(10)}),
+	}, {
+		name: "variadic any type specified passthrough",
+		file: `function "test" {
+			parameter "a" {
+				type = any
+				variadic = true
+			}
+			return = param.a
+		}`,
+		params:   []cty.Value{cty.DynamicVal, cty.NumberIntVal(10)},
+		expected: cty.ListVal([]cty.Value{cty.DynamicVal, cty.NumberIntVal(10)}),
+	}}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			lib, diags := testCompile(map[string]string{"./file.sym.hcl": tc.file})
+			if diags.HasErrors() {
+				t.Fatal(diags.Error())
+			}
+			fn, ok := lib.functions["test"]
+			if !ok {
+				t.Fatal("Missing test function")
+			}
+			val, err := fn.Call(tc.params)
+			if err != nil {
+				t.Fatal(err.Error())
+			}
+			if diff := cmp.Diff(tc.expected, val, ctydebug.CmpOptions); diff != "" {
+				t.Errorf("Expected %s, got %s\n%s", tc.expected.GoString(), val.GoString(), diff)
 			}
 		})
 	}
