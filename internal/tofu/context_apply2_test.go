@@ -7513,3 +7513,99 @@ func TestContext2Apply_ephemeralOutputCrossModuleWriteOnly(t *testing.T) {
 		)
 	}
 }
+
+func TestContext2Apply_targetedOutputPrecondition(t *testing.T) {
+	SkipExperimental(t, ExperimentalFeatureTarget)
+
+	m := testModuleInline(t, map[string]string{
+		"main.tf": `
+variable "input" {
+  default = "v1"
+}
+
+module "m" {
+  for_each = toset(["a"])
+  source   = "./mod"
+  input    = var.input
+}
+
+output "o" {
+  value = [for m in module.m : m.id]
+
+  precondition {
+    condition     = length(module.m) > 0
+    error_message = "no module instances"
+  }
+}
+`,
+		"mod/main.tf": `
+variable "input" {}
+
+resource "test_object" "a" {
+  test_string = var.input
+}
+
+resource "test_object" "b" {
+  test_string = "unchanged"
+}
+
+output "id" {
+  value = test_object.a.test_string
+}
+`,
+	})
+
+	p := simpleMockProvider()
+	ctx := testContext2(t, &ContextOpts{
+		Plugins: plugins.NewLibrary(map[addrs.Provider]providers.Factory{
+			addrs.NewDefaultProvider("test"): testProviderFuncFixed(p),
+		}, nil),
+	})
+
+	// Initial untargeted apply creates both resources and the output.
+	plan, diags := ctx.Plan(context.Background(), m, states.NewState(), &PlanOpts{
+		Mode: plans.NormalMode,
+		SetVariables: InputValues{
+			"input": &InputValue{
+				Value:      cty.StringVal("v1"),
+				SourceType: ValueFromCLIArg,
+			},
+		},
+	})
+	assertNoErrors(t, diags)
+
+	state, diags := ctx.Apply(context.Background(), plan, m, nil)
+	assertNoErrors(t, diags)
+
+	// Targeted apply updates only module.m["a"].test_object.a while test_object.b
+	// stays unchanged. During plan, output.o is filtered out by targeting because
+	// module.m contains the untargeted resource test_object.b; during apply,
+	// test_object.b is absent from the apply graph so output.o is retained and
+	// its precondition runs.
+	targetAddr := addrs.RootModuleInstance.Child("m", addrs.StringKey("a")).ResourceInstance(
+		addrs.ManagedResourceMode, "test_object", "a", addrs.NoKey,
+	)
+	plan2, diags := ctx.Plan(context.Background(), m, state, &PlanOpts{
+		Mode: plans.NormalMode,
+		SetVariables: InputValues{
+			"input": &InputValue{
+				Value:      cty.StringVal("v2"),
+				SourceType: ValueFromCLIArg,
+			},
+		},
+		Targets: []addrs.Targetable{targetAddr},
+	})
+	assertNoErrors(t, diags)
+
+	state2, diags := ctx.Apply(context.Background(), plan2, m, nil)
+	assertNoErrors(t, diags)
+
+	out := state2.RootModule().OutputValues["o"]
+	if out == nil {
+		t.Fatal("expected output.o in final state")
+	}
+	want := cty.TupleVal([]cty.Value{cty.StringVal("v2")})
+	if !want.RawEquals(out.Value) {
+		t.Fatalf("unexpected output.o value:\ngot:  %#v\nwant: %#v", out.Value, want)
+	}
+}

@@ -67,14 +67,13 @@ func (n *nodeExpandOutput) DynamicExpand(ctx EvalContext) (*Graph, error) {
 	// treat them as unknown status if we encounter an error before actually
 	// visiting the checks.
 	//
-	// We must do this only during planning, because the apply phase will start
-	// with all of the same checkable objects that were registered during the
-	// planning phase. Consumers of our JSON plan and state formats expect
-	// that the set of checkable objects will be consistent between the plan
-	// and any state snapshots created during apply, and that only the statuses
-	// of those objects will have changed.
+	// During apply, ReportCheckableObjects is a no-op if this output was
+	// already registered from plan-time check results, preserving the plan's
+	// set of checkable objects. Calling it during apply as well ensures that
+	// outputs filtered out during a targeted plan but retained in the apply
+	// graph are still registered before their preconditions run.
 	var checkableAddrs addrs.Set[addrs.Checkable]
-	if n.Planning {
+	if !n.Destroying {
 		if checkState := ctx.Checks(); checkState.ConfigHasChecks(n.Addr.InModule(n.Module)) {
 			checkableAddrs = addrs.MakeSet[addrs.Checkable]()
 		}
