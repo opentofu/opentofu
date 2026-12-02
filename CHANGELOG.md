@@ -5,6 +5,7 @@ The v1.13.x release series is supported until **August 1 2027**.
 BUG FIXES:
 - Rendering a plan containing updated lists now shows correctly newly added items ([#4914](https://github.com/opentofu/opentofu/pull/4914))
 - Fix race condition in cross-provider resource moves when multiple instances are present. ([#4910](https://github.com/opentofu/opentofu/pull/4910))
+- Properly handle retry error handling race condition in s3 native locking. ([#4911](https://github.com/opentofu/opentofu/pull/4911))
 
 ## 1.13.12
 
