@@ -320,26 +320,33 @@ The two hashing schemes currently supported are:
   of them, which is what caused the addition of a second `h1:` checksum
   in the example change shown above.
 
-OpenTofu will add a new hash to an existing provider only if the hash is
-calculated from a package that _also_ matches one of the existing hashes. In
-the above example, OpenTofu installed a `hashicorp/azurerm` package for a
-different platform than that which produced the original `h1:` checksum, but was
-able to match it against one of the `zh:` checksums recorded previously.
-After confirming the `zh:` checksum match, OpenTofu then recorded the
-corresponding `h1:` checksum in order to gradually migrate from the old scheme
-to the new scheme.
-
 When installing a particular provider for the first time (where there is no
 existing `provider` block for it), OpenTofu will pre-populate the `hashes`
 value with all checksums reported by the registry, which usually covers
 all of the available packages for that provider version across all supported
-platforms. The OpenTofu Registry (as of OpenTofu v1.12) provides a comprehensive
-set of `zh` (Zip Hash) and `h1` (Hash Scheme 1) hashes.
+platforms. Starting with OpenTofu v1.12, OpenTofu records both the `zh:` and
+the `h1:` checksums reported by the registry for every platform, and the
+OpenTofu Registry provides a comprehensive set of both. Therefore a lock file
+entry created by OpenTofu v1.12 or later from such a registry will typically
+already contain all of the `h1:` checksums, and you should not see new
+checksums being added later.
 
-If you wish to avoid ongoing additions of new `h1:` hashes if you are
-installing providers from a mirror that therefore can't provide official
-signed checksums, you can ask OpenTofu to pre-populate hashes for a chosen
-set of platforms using
+You may still see new `h1:` checksums being added to an existing `provider`
+block when the entry was created by an earlier version of OpenTofu, or when
+the provider was installed from a registry or mirror that does not report
+`h1:` checksums for all platforms. OpenTofu will add a new hash to an existing
+provider only if the hash is calculated from a package that _also_ matches one
+of the existing hashes. In the above example, OpenTofu installed a
+`hashicorp/azurerm` package for a different platform than that which produced
+the original `h1:` checksum, but was able to match it against one of the `zh:`
+checksums recorded previously. After confirming the `zh:` checksum match,
+OpenTofu then recorded the corresponding `h1:` checksum in order to gradually
+migrate from the old scheme to the new scheme.
+
+If you install providers from a mirror that can't provide official signed
+checksums, or if your lock file was created by an earlier version of OpenTofu,
+you can ask OpenTofu to populate checksums for a chosen set of platforms
+from the provider's origin registry using
 [the `tofu providers lock` command](../../cli/commands/providers/lock.mdx):
 
 ```
