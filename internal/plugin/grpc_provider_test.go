@@ -49,6 +49,11 @@ func mockProviderClient(t *testing.T) *mockproto.MockProviderClient {
 }
 
 func mockProviderClientWithSchema(t *testing.T, schema *proto.GetProviderSchema_Response) *mockproto.MockProviderClient {
+	return mockProviderClientWithSchemaAndIdentity(t, schema, &proto.GetResourceIdentitySchemas_Response{
+		IdentitySchemas: map[string]*proto.ResourceIdentitySchema{},
+	})
+}
+func mockProviderClientWithSchemaAndIdentity(t *testing.T, schema *proto.GetProviderSchema_Response, identities *proto.GetResourceIdentitySchemas_Response) *mockproto.MockProviderClient {
 	ctrl := gomock.NewController(t)
 	client := mockproto.NewMockProviderClient(ctrl)
 
@@ -64,9 +69,7 @@ func mockProviderClientWithSchema(t *testing.T, schema *proto.GetProviderSchema_
 		gomock.Any(),
 		gomock.Any(),
 		gomock.Any(),
-	).Return(&proto.GetResourceIdentitySchemas_Response{
-		IdentitySchemas: map[string]*proto.ResourceIdentitySchema{},
-	}, nil).AnyTimes()
+	).Return(identities, nil).AnyTimes()
 
 	return client
 }
@@ -686,6 +689,63 @@ func TestGRPCProvider_MoveResourceState(t *testing.T) {
 	}
 	if !bytes.Equal(expectedPrivate, resp.TargetPrivate) {
 		t.Fatalf("expected %q, got %q", expectedPrivate, resp.TargetPrivate)
+	}
+}
+
+func TestGRPCProvider_MoveResourceStateWithIdentity(t *testing.T) {
+	client := mockProviderClientWithSchemaAndIdentity(t, &proto.GetProviderSchema_Response{
+		Provider: &proto.Schema{
+			Block: &proto.Schema_Block{},
+		},
+		ResourceSchemas: map[string]*proto.Schema{
+			"resource": {
+				Block: &proto.Schema_Block{},
+			},
+		},
+	}, &proto.GetResourceIdentitySchemas_Response{
+		IdentitySchemas: map[string]*proto.ResourceIdentitySchema{
+			"resource": {
+				Version: 1,
+				IdentityAttributes: []*proto.ResourceIdentitySchema_IdentityAttribute{
+					{
+						Name:              "attr",
+						Type:              []byte(`"string"`),
+						RequiredForImport: true,
+					},
+				},
+			},
+		},
+	})
+
+	p := newGRPCProvider(client)
+
+	client.EXPECT().MoveResourceState(
+		gomock.Any(),
+		gomock.Any(),
+	).Return(&proto.MoveResourceState_Response{
+		TargetState: &proto.DynamicValue{
+			Msgpack: []byte(""),
+		},
+		TargetIdentity: &proto.ResourceIdentityData{
+			IdentityData: &proto.DynamicValue{
+				Msgpack: []byte("\x81\xa4attr\xa3bah"),
+			},
+		},
+	}, nil)
+
+	resp := p.MoveResourceState(t.Context(), providers.MoveResourceStateRequest{
+		SourceTypeName:      "resource_old",
+		SourceSchemaVersion: 0,
+		SourceIdentityJSON:  []byte(`{"attr":"ugh"}`),
+		TargetTypeName:      "resource",
+	})
+	checkDiags(t, resp.Diagnostics)
+
+	expectedIdentity := cty.ObjectVal(map[string]cty.Value{
+		"attr": cty.StringVal("bah"),
+	})
+	if diff := cmp.Diff(expectedIdentity, resp.TargetIdentity, typeComparer, valueComparer, equateEmpty); diff != "" {
+		t.Fatal("wrong identity\n" + diff)
 	}
 }
 
