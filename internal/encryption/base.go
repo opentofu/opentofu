@@ -83,7 +83,7 @@ func newBaseEncryption(ctx context.Context, enc *encryption, target *config.Targ
 
 	// methodConfigsFromTarget guarantees that there will be at least one encryption method.  They are not optional in the common target
 	// block, which is required to get to this code.
-	encMethod, encDiags := setupMethod(ctx, enc.cfg, methods[0], encMeta, enc.reg, staticEval)
+	encMethod, _, encDiags := setupMethod(ctx, enc.cfg, methods[0], encMeta, enc.reg, staticEval)
 	diags = diags.Extend(encDiags)
 	if diags.HasErrors() {
 		return nil, diags
@@ -208,7 +208,7 @@ func (base *baseEncryption) decrypt(ctx context.Context, data []byte, validator 
 		}
 
 		// TODO Discuss if we should potentially cache this based on a json-encoded version of inputData.Meta and reduce overhead dramatically
-		decMethod, diags := setupMethod(ctx, base.enc.cfg, method, keyProviderMetadata{
+		decMethod, needsMigration, diags := setupMethod(ctx, base.enc.cfg, method, keyProviderMetadata{
 			input:  inputData.Meta,
 			output: outputData.Meta,
 		}, base.enc.reg, base.staticEval)
@@ -221,8 +221,13 @@ func (base *baseEncryption) decrypt(ctx context.Context, data []byte, validator 
 		if err == nil {
 			// Success
 			if i == 0 {
-				// Decrypted with first method (encryption method)
-				return uncd, StatusSatisfied, nil
+				if needsMigration {
+					// Decripted with first method (encryption method), but with key providers that need migration (old key versions)
+					return uncd, StatusMigration, nil
+				} else {
+					// Decrypted with first method (encryption method)
+					return uncd, StatusSatisfied, nil
+				}
 			}
 			// Used a fallback
 			return uncd, StatusMigration, nil

@@ -265,7 +265,7 @@ func presentValidMetadata(t *testing.T, testKeyId string, usingMock bool) *keyMe
 		t.Fatalf("failed to build key provider for present-valid metadata: %s", err)
 	}
 
-	_, meta, err := provider.Provide(metaIn)
+	_, meta, _, err := provider.Provide(metaIn)
 	if err != nil {
 		t.Fatalf("failed to generate present-valid metadata: %s", err)
 	}

@@ -362,6 +362,8 @@ An external provider can be anything as long as it is runnable as an application
     </TabItem>
     <TabItem value="step3" label="Step 3: Writing the output">
         With the input, the external program can now construct the output. If no input is present, the external program only needs to produce an encryption key. If an input is present, it needs to produce a decryption key as well. If needed, the output can also contain metadata that will be stored with the encrypted data and passed as an input on the next run.
+
+	If the underlying key has been rotated, you must set "needs_migration" to true. This will force opentofu to migrate to the new version of the key.
         <CodeBlock language={"json"}>{ExternalOutput}</CodeBlock>
         <Button
             href="https://github.com/opentofu/opentofu/tree/main/internal/encryption/keyprovider/external/protocol/output.schema.json"

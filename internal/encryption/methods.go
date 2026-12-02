@@ -22,7 +22,9 @@ import (
 )
 
 // setupMethod sets up a single method for encryption. It returns a list of diagnostics if the method is invalid.
-func setupMethod(ctx context.Context, enc *config.EncryptionConfig, cfg config.MethodConfig, meta keyProviderMetadata, reg registry.Registry, staticEval *configs.StaticEvaluator) (method.Method, hcl.Diagnostics) {
+func setupMethod(ctx context.Context, enc *config.EncryptionConfig, cfg config.MethodConfig, meta keyProviderMetadata, reg registry.Registry, staticEval *configs.StaticEvaluator) (method.Method, bool, hcl.Diagnostics) {
+	needsMigration := false
+
 	// Lookup the definition of the encryption method from the registry
 	encryptionMethod, err := reg.GetMethodDescriptor(method.ID(cfg.Type))
 	if err != nil {
@@ -30,7 +32,7 @@ func setupMethod(ctx context.Context, enc *config.EncryptionConfig, cfg config.M
 		// Handle if the method was not found
 		var notFoundError *registry.MethodNotFoundError
 		if errors.Is(err, notFoundError) {
-			return nil, hcl.Diagnostics{{
+			return nil, needsMigration, hcl.Diagnostics{{
 				Severity: hcl.DiagError,
 				Summary:  "Unknown encryption method type",
 				Detail:   fmt.Sprintf("Can not find %q", cfg.Type),
@@ -38,7 +40,7 @@ func setupMethod(ctx context.Context, enc *config.EncryptionConfig, cfg config.M
 		}
 
 		// Or, we don't know the error type, so we'll just return it as a generic error
-		return nil, hcl.Diagnostics{{
+		return nil, needsMigration, hcl.Diagnostics{{
 			Severity: hcl.DiagError,
 			Summary:  fmt.Sprintf("Error fetching encryption method %q", cfg.Type),
 			Detail:   err.Error(),
@@ -57,7 +59,8 @@ func setupMethod(ctx context.Context, enc *config.EncryptionConfig, cfg config.M
 			return cty.NilVal, diags
 		}
 
-		hclCtx, kpDiags := setupKeyProviders(ctx, enc, kpConfigs, meta, reg, staticEval)
+		hclCtx, kpMigration, kpDiags := setupKeyProviders(ctx, enc, kpConfigs, meta, reg, staticEval)
+		needsMigration = needsMigration || kpMigration
 		diags = diags.Extend(kpDiags)
 		if diags.HasErrors() {
 			return cty.NilVal, diags
@@ -100,7 +103,7 @@ func setupMethod(ctx context.Context, enc *config.EncryptionConfig, cfg config.M
 
 	methodConfig, diags := encryptionMethod.DecodeConfig(methodCtx, cfg.Body)
 	if diags.HasErrors() {
-		return nil, diags
+		return nil, needsMigration, diags
 	}
 
 	m, err := methodConfig.Build()
@@ -109,7 +112,7 @@ func setupMethod(ctx context.Context, enc *config.EncryptionConfig, cfg config.M
 		diags = diags.Append(errorToDiagnostic(err))
 	}
 
-	return m, diags
+	return m, needsMigration, diags
 }
 
 func errorToDiagnostic(err error) *hcl.Diagnostic {
