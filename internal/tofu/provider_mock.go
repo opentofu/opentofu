@@ -388,6 +388,15 @@ func (p *MockProvider) MoveResourceState(ctx context.Context, r providers.MoveRe
 		resp.TargetState = cty.NullVal(schemaType)
 	}
 
+	if len(r.SourceIdentityJSON) > 0 {
+		v, err := ctyjson.Unmarshal(r.SourceIdentityJSON, schema.IdentitySchema.ImpliedType())
+		if err != nil {
+			resp.Diagnostics = resp.Diagnostics.Append(err)
+			return resp
+		}
+		resp.TargetIdentity = v
+	}
+
 	resp.TargetPrivate = r.SourcePrivate
 	return resp
 }
@@ -466,6 +475,7 @@ func (p *MockProvider) ReadResource(ctx context.Context, r providers.ReadResourc
 	// otherwise just return the same state we received
 	resp.NewState = r.PriorState
 	resp.Private = r.Private
+	resp.NewIdentity = r.PriorIdentity
 	return resp
 }
 
@@ -546,6 +556,7 @@ func (p *MockProvider) PlanResourceChange(ctx context.Context, r providers.PlanR
 
 	resp.PlannedPrivate = r.PriorPrivate
 	resp.PlannedState = val
+	resp.PlannedIdentity = r.PriorIdentity
 
 	return resp
 }
@@ -602,6 +613,7 @@ func (p *MockProvider) ApplyResourceChange(ctx context.Context, r providers.Appl
 
 	resp.NewState = val
 	resp.Private = r.PlannedPrivate
+	resp.NewIdentity = r.PlannedIdentity
 
 	return resp
 }
