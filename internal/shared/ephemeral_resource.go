@@ -14,7 +14,7 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/configs/configschema"
-	"github.com/opentofu/opentofu/internal/lang/contextstop"
+	"github.com/opentofu/opentofu/internal/engine/contextstop"
 	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 	"github.com/zclconf/go-cty/cty"
@@ -188,7 +188,6 @@ func OpenEphemeralResourceInstance(
 						renewCtx = cb(ctx, addr)
 					}
 					diags = diags.Append(contextstop.CheckStop(renewCtx))
-					// TODO: I'm not sure how this ought to be stopped if there's an error diag here.
 
 					renewReq := providers.RenewEphemeralResourceRequest{
 						TypeName: addr.Resource.Resource.Type,
@@ -204,6 +203,11 @@ func OpenEphemeralResourceInstance(
 						cb(renewCtx, addr, diags)
 					}
 					diags = diags.Append(contextstop.CheckStop(renewCtx))
+				case <-time.After(time.Second):
+					if diags.HasErrors() {
+						log.Printf("[ERROR] EphemeralResourceInstanceRenew: Diagnostics contain error while renewing ephemeral %s", diags)
+						return
+					}
 				case closeCtx = <-closeCh:
 					return
 				case <-ctx.Done():
@@ -217,8 +221,6 @@ func OpenEphemeralResourceInstance(
 		if cb := tracer.StartEphemeralResourceInstanceClose; cb != nil {
 			closeCtx = cb(closeCtx, addr)
 		}
-		diags = diags.Append(contextstop.CheckStop(closeCtx))
-		// TODO: I'm not sure how this ought to be stopped if there's an error diag here.
 
 		closReq := providers.CloseEphemeralResourceRequest{
 			TypeName: addr.Resource.Resource.Type,
