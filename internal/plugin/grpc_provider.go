@@ -893,7 +893,7 @@ func (p *GRPCProvider) MoveResourceState(ctx context.Context, r providers.MoveRe
 
 	resourceSchema, ok := schema.ResourceTypes[r.TargetTypeName]
 	if !ok {
-		schema.Diagnostics = schema.Diagnostics.Append(fmt.Errorf("unknown data source %q", r.TargetTypeName))
+		schema.Diagnostics = schema.Diagnostics.Append(fmt.Errorf("unknown managed resource type %q", r.TargetTypeName))
 		return resp
 	}
 
