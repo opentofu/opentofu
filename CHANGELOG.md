@@ -2,6 +2,9 @@ The v1.12.x release series is supported until **February 1 2027**.
 
 ## 1.12.14 (unreleased)
 
+BUG FIXES:
+- Fix race condition in cross-provider resource moves when multiple instances are present. ([#4910](https://github.com/opentofu/opentofu/pull/4910))
+
 ## 1.12.13
 
 SECURITY ADVISORIES:
