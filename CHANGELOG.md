@@ -2,16 +2,17 @@ The v1.12.x release series is supported until **February 1 2027**.
 
 ## 1.12.15 (unreleased)
 
+BUG FIXES:
+
+- Rendering a plan containing updated lists now shows correctly newly added items ([#4915](https://github.com/opentofu/opentofu/pull/4915))
+- Fix race condition in cross-provider resource moves when multiple instances are present. ([#4910](https://github.com/opentofu/opentofu/pull/4910))
+
 ## 1.12.14
 
 SECURITY ADVISORIES:
 - Resolved [GHSA-6v8p-grxf-g7q5](https://github.com/opentofu/opentofu/security/advisories/GHSA-6v8p-grxf-g7q5)
 - Resolved CVE-2026-88922 and CVE-2026-19585 ([#4920](https://github.com/opentofu/opentofu/issues/4920))
 - Resolved CVE-2026-97053 ([#4960](https://github.com/opentofu/opentofu/pull/4960))
-
-BUG FIXES:
-
-- Rendering a plan containing updated lists now shows correctly newly added items ([#4915](https://github.com/opentofu/opentofu/pull/4915))
 
 ## 1.12.13
 
