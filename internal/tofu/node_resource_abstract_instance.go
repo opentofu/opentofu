@@ -93,6 +93,25 @@ type NodeAbstractResourceInstance struct {
 
 	ResolvedProviderKey addrs.InstanceKey
 
+	// Record the provider in the state during expansion.
+	// This is necessary as DynamicExpand changes the provider
+	// address to the configured provider address in the working
+	// state, which is then used in storedProviderConfig.
+	//
+	// During the execute of the expanded instance, we overwrite
+	// the provider in the previous state during a move or upgrade.
+	// This resulted in a race condition where a move would only
+	// be processed for the first instance that made it into that block
+	// (or multiple depending on parallelism level and interleaving).
+	//
+	// Therefore we save this during the expansion process before any
+	// changes are made to the previous state and use it during the
+	// upgrade or move state read path.
+	//
+	// This entire class of bugs is simply not possible in the new
+	// runtime due to it's design and separation of concerns.
+	providerInState addrs.Provider
+
 	// These are the fields that should be strictly used when this node is acting upon an ephemeral resource.
 	// The ephemeralCloseFn is initialized right before scheduling the renewal process.
 	//
