@@ -37,26 +37,26 @@ func (p pbkdf2KeyProvider) generateMetadata() (*Metadata, error) {
 	return outMeta, nil
 }
 
-func (p pbkdf2KeyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, keyprovider.KeyMeta, error) {
+func (p pbkdf2KeyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, keyprovider.KeyMeta, bool, error) {
 	if rawMeta == nil {
-		return keyprovider.Output{}, nil, &keyprovider.ErrInvalidMetadata{Message: "bug: no metadata struct provided"}
+		return keyprovider.Output{}, nil, false, &keyprovider.ErrInvalidMetadata{Message: "bug: no metadata struct provided"}
 	}
 	inMeta, ok := rawMeta.(*Metadata)
 	if !ok {
-		return keyprovider.Output{}, nil, &keyprovider.ErrInvalidMetadata{
+		return keyprovider.Output{}, nil, false, &keyprovider.ErrInvalidMetadata{
 			Message: fmt.Sprintf("bug: incorrect metadata type of %T provided", rawMeta),
 		}
 	}
 
 	outMeta, err := p.generateMetadata()
 	if err != nil {
-		return keyprovider.Output{}, nil, err
+		return keyprovider.Output{}, nil, false, err
 	}
 
 	var decryptionKey []byte
 	if inMeta.isPresent() {
 		if err := inMeta.validate(); err != nil {
-			return keyprovider.Output{}, nil, err
+			return keyprovider.Output{}, nil, false, err
 		}
 		var decryptionPassphrase []byte
 		if p.Chain != nil {
@@ -88,5 +88,5 @@ func (p pbkdf2KeyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Out
 			outMeta.HashFunction.Function(),
 		),
 		DecryptionKey: decryptionKey,
-	}, outMeta, nil
+	}, outMeta, false, nil
 }

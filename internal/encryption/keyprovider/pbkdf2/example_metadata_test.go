@@ -41,13 +41,13 @@ func ExampleMetadata() {
 	}
 
 	// The first time around, let's get an encryption key:
-	oldKeys, oldMeta, err := keyProvider.Provide(keyMeta)
+	oldKeys, oldMeta, _, err := keyProvider.Provide(keyMeta)
 	if err != nil {
 		panic(err)
 	}
 
 	// The second time, you can pass in the metadata from the previous encryption:
-	newKeys, _, err := keyProvider.Provide(oldMeta)
+	newKeys, _, _, err := keyProvider.Provide(oldMeta)
 	if err != nil {
 		panic(err)
 	}

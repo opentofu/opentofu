@@ -32,6 +32,10 @@
           "additionalProperties": true
         }
       }
+    },
+    "needs_migration": {
+      "type": "boolean",
+      "$comment": "If the underlying key has been rotated, set this to true. This will force opentofu to use the given key to re-encrypt the payload even if the contents have not changed."
     }
   },
   "additionalProperties": false,
