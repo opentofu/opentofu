@@ -6,6 +6,7 @@ BUG FIXES:
 
 - Rendering a plan containing updated lists now shows correctly newly added items ([#4915](https://github.com/opentofu/opentofu/pull/4915))
 - Fix race condition in cross-provider resource moves when multiple instances are present. ([#4910](https://github.com/opentofu/opentofu/pull/4910))
+- Properly handle retry error handling race condition in s3 native locking. ([#4911](https://github.com/opentofu/opentofu/pull/4911))
 
 ## 1.12.14
 

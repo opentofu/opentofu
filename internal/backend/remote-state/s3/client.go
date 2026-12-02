@@ -334,14 +334,21 @@ func (c *RemoteClient) s3Lock(ctx context.Context, info *statemgr.LockInfo) erro
 	log.Printf("[DEBUG] Uploading s3 locking object: %#v", putParams)
 	_, err := c.s3Client.PutObject(ctx, putParams, s3optDisableDefaultChecksum(c.skipS3Checksum))
 	if err != nil {
-		lockInfo, infoErr := c.getLockInfoFromS3(ctx)
-		if infoErr != nil {
-			err = multierror.Append(err, infoErr)
+		// This inconsistent read pattern follows the same logic as the GCS backend
+		lockErr := &statemgr.LockError{
+			Err: err,
 		}
 
-		lockErr := &statemgr.LockError{
-			Err:  err,
-			Info: lockInfo,
+		lockInfo, infoErr := c.getLockInfoFromS3(ctx)
+		_, noSuchKey := errors.AsType[*types.NoSuchKey](infoErr)
+		switch {
+		case noSuchKey:
+			// Race condition - file exists initially but then has been deleted by other process
+			lockErr.InconsistentRead = true
+		case infoErr != nil:
+			lockErr.Err = multierror.Append(lockErr.Err, infoErr)
+		default:
+			lockErr.Info = lockInfo
 		}
 		return lockErr
 	}
