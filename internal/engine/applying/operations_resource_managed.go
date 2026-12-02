@@ -14,8 +14,8 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
+	"github.com/opentofu/opentofu/internal/engine/contextstop"
 	"github.com/opentofu/opentofu/internal/engine/internal/exec"
-	"github.com/opentofu/opentofu/internal/lang/contextstop"
 	"github.com/opentofu/opentofu/internal/lang/eval"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/providers"
@@ -243,10 +243,8 @@ func (ops *execOperations) ManagedFinalPlanForget(
 	if cb := tracer.StartManagedResourceInstanceObjectFinalPlan; cb != nil {
 		ctx = cb(ctx, metadata.Addr, priorVal, plannedVal, plannedVal)
 	}
-	diags = diags.Append(contextstop.CheckStop(ctx))
 	if cb := tracer.EndManagedResourceInstanceObjectFinalPlan; cb != nil {
 		defer func() { // Extra closure to delay evaluating diags until we actually return
-			diags = diags.Append(contextstop.CheckStop(ctx))
 			cb(ctx, metadata.Addr, priorVal, plannedVal, diags)
 		}()
 	}
