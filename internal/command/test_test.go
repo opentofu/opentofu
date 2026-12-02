@@ -7,6 +7,7 @@ package command
 
 import (
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -1705,5 +1706,101 @@ func TestTest_InstanceOverride(t *testing.T) {
 				t.Errorf("should have deleted all resources on completion but left %v\n", provider.ResourceString())
 			}
 		})
+	}
+}
+
+func TestTest_OverrideModuleSkipsLocals(t *testing.T) {
+	td := t.TempDir()
+	t.Chdir(td)
+
+	if err := os.MkdirAll("child", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("child/main.tf", []byte(`
+resource "test_resource" "example" {
+  count = 0
+}
+
+locals {
+  val = test_resource.example[0].id
+}
+
+output "result" {
+  value = local.val
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("main.tf", []byte(`
+module "child" {
+  source = "./child"
+}
+
+output "result" {
+  value = module.child.result
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("main.tftest.hcl", []byte(`
+mock_provider "test" {}
+
+run "override_module_skips_locals" {
+  command = plan
+
+  override_module {
+    target = module.child
+    outputs = {
+      result = "mocked"
+    }
+  }
+
+  assert {
+    condition     = output.result == "mocked"
+    error_message = "Expected mocked output"
+  }
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	provider := testing_command.NewProvider(nil)
+	providerSource, closePS := newMockProviderSource(t, map[string][]string{
+		"test": {"1.0.0"},
+	})
+	defer closePS()
+
+	provider.Provider.GetProviderSchemaResponse = &providers.GetProviderSchemaResponse{
+		ResourceTypes: map[string]providers.Schema{
+			"test_resource": {
+				Block: &configschema.Block{
+					Attributes: map[string]*configschema.Attribute{
+						"id": {
+							Type:     cty.String,
+							Computed: true,
+						},
+					},
+				},
+			},
+		},
+	}
+
+	view, done := testView(t)
+	meta := Meta{
+		WorkingDir:       workdir.NewDir("."),
+		testingOverrides: metaOverridesForProvider(provider.Provider),
+		View:             view,
+		ProviderSource:   providerSource,
+	}
+
+	if initCode := RunCommander(t, InitCommander(), meta, nil); initCode != 0 {
+		initOut := done(t)
+		t.Fatalf("init failed with exit code %d; errors:\n%s", initCode, initOut.Stderr())
+	}
+
+	code := RunCommander(t, TestCommander(), meta, nil)
+	output := done(t)
+	if code != 0 {
+		t.Fatalf("wrong exit code %d; output:\n%s\nerrors:\n%s", code, output.Stdout(), output.Stderr())
 	}
 }
