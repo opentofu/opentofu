@@ -129,6 +129,7 @@ var (
 	ExperimentalFeatureModuleEnabled   = ExperimentalFlag{"Missing Module Lifecycle Enabled", true}
 	ExperimentalFeatureActionReason    = ExperimentalFlag{"Missing ActionReason", true}
 	ExperimentalFeatureDriftedResource = ExperimentalFlag{"Missing Plan Drifted Resources", true}
+	ExperimentalFeatureIdentity        = ExperimentalFlag{"Missing Resource Identity", false}
 
 	// Obsolete flags indicate a test which depends on a feature we do not
 	// intend to carry forward into the new engine
