@@ -42,8 +42,8 @@ func TransformSlice[Input any](before, after []Input, process TransformIndices, 
 
 // ProcessSlice compares two slices and returns a slice of computed.Diff, this function handles everything TransformSlice does, other than determining the operation.
 // Uses TransformIndices function to create the computed.Diff for each element based on their type.
-// ShouldDiffElement argument is used to determine if before and after elements should be 'diffed' with each other instead of marking the old element as deleted and the new element as created.
-// ShouldDiffElement argument is primarily useful to provide detailed differences for Object types and strings with multiple lines.
+// IsComparableType argument is used to determine if before and after elements should be 'diffed' with each other instead of marking the old element as deleted.
+// IsComparableType argument is primarily useful to provide detailed differences for Object types and strings. It is called for each element in the both slices.
 func ProcessSlice[Input any](before, after []Input, process ProcessIndices, isComparableType IsComparableType[Input]) {
 	lcs := objchange.LongestCommonSubsequence(before, after, func(before, after Input) bool {
 		return reflect.DeepEqual(before, after)
