@@ -56,6 +56,11 @@ func mockProviderClient(t *testing.T) *mockproto.MockProviderClient {
 }
 
 func mockProviderClientWithSchema(t *testing.T, schema *proto.GetProviderSchema_Response) *mockproto.MockProviderClient {
+	return mockProviderClientWithSchemaAndIdentity(t, schema, &proto.GetResourceIdentitySchemas_Response{
+		IdentitySchemas: map[string]*proto.ResourceIdentitySchema{},
+	})
+}
+func mockProviderClientWithSchemaAndIdentity(t *testing.T, schema *proto.GetProviderSchema_Response, identities *proto.GetResourceIdentitySchemas_Response) *mockproto.MockProviderClient {
 	ctrl := gomock.NewController(t)
 	client := mockproto.NewMockProviderClient(ctrl)
 
@@ -70,9 +75,7 @@ func mockProviderClientWithSchema(t *testing.T, schema *proto.GetProviderSchema_
 	client.EXPECT().GetResourceIdentitySchemas(
 		gomock.Any(),
 		gomock.Any(),
-	).Return(&proto.GetResourceIdentitySchemas_Response{
-		IdentitySchemas: map[string]*proto.ResourceIdentitySchema{},
-	}, nil).AnyTimes()
+	).Return(identities, nil).AnyTimes()
 
 	return client
 }
@@ -694,7 +697,7 @@ func TestGRPCProvider_MoveResourceState(t *testing.T) {
 }
 
 func TestGRPCProvider_MoveResourceStateWithIdentity(t *testing.T) {
-	client := mockProviderClientWithSchema(t, &proto.GetProviderSchema_Response{
+	client := mockProviderClientWithSchemaAndIdentity(t, &proto.GetProviderSchema_Response{
 		Provider: &proto.Schema{
 			Block: &proto.Schema_Block{},
 		},
@@ -703,9 +706,21 @@ func TestGRPCProvider_MoveResourceStateWithIdentity(t *testing.T) {
 				Block: &proto.Schema_Block{},
 			},
 		},
-		// TODO: Not currently possible to return identity schemas via this
-		// mock helper.
+	}, &proto.GetResourceIdentitySchemas_Response{
+		IdentitySchemas: map[string]*proto.ResourceIdentitySchema{
+			"resource": {
+				Version: 1,
+				IdentityAttributes: []*proto.ResourceIdentitySchema_IdentityAttribute{
+					{
+						Name:              "attr",
+						Type:              []byte(`"string"`),
+						RequiredForImport: true,
+					},
+				},
+			},
+		},
 	})
+
 	p := newGRPCProvider(client)
 
 	client.EXPECT().MoveResourceState(
@@ -713,7 +728,7 @@ func TestGRPCProvider_MoveResourceStateWithIdentity(t *testing.T) {
 		gomock.Any(),
 	).Return(&proto.MoveResourceState_Response{
 		TargetState: &proto.DynamicValue{
-			Msgpack: []byte("\x81\xa4attr\xa3bar"),
+			Msgpack: []byte(""),
 		},
 		TargetIdentity: &proto.ResourceIdentityData{
 			IdentityData: &proto.DynamicValue{
