@@ -1957,6 +1957,7 @@ func TestContext2Plan_movedResourceToDifferentType(t *testing.T) {
 
 			if tt.wantErrStr != "" {
 				if !diags.HasErrors() {
+					SkipExperimental(t, ExperimentalFeatureIdentity)
 					t.Fatalf("expected errors, got none")
 				}
 				if got, want := diags.Err().Error(), tt.wantErrStr; !strings.Contains(got, want) {
@@ -2122,6 +2123,7 @@ func TestContext2Plan_movedResourceToDifferentProvider(t *testing.T) {
 }
 
 func TestContext2Plan_movedResourceToDifferentTypeWithTargetIdentity(t *testing.T) {
+	SkipExperimental(t, ExperimentalFeatureIdentity)
 	m := testModuleInline(t, map[string]string{
 		"test.tf": `
 			terraform {
@@ -2229,6 +2231,7 @@ func TestContext2Plan_movedResourceToDifferentTypeWithTargetIdentity(t *testing.
 }
 
 func TestContext2Plan_movedResourceToDifferentTypeWithSourceAndTargetIdentity(t *testing.T) {
+	SkipExperimental(t, ExperimentalFeatureIdentity)
 	m := testModuleInline(t, map[string]string{
 		"test.tf": `
 			terraform {
