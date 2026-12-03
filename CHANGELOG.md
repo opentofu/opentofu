@@ -2,6 +2,10 @@ The v1.12.x release series is supported until **February 1 2027**.
 
 ## 1.12.14 (unreleased)
 
+BUG FIXES:
+
+- Rendering a plan containing updated lists now shows correctly newly added items ([#4915](https://github.com/opentofu/opentofu/pull/4915))
+
 ## 1.12.13
 
 SECURITY ADVISORIES:
