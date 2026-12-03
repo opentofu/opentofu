@@ -5,6 +5,9 @@ The v1.13.x release series is supported until **August 1 2027**.
 SECURITY ADVISORIES:
 - Resolved CVE-2026-88922 and CVE-2026-19585 ([#4920](https://github.com/opentofu/opentofu/issues/4920))
 
+BUG FIXES:
+- Rendering a plan containing updated lists now shows correctly newly added items ([#4914](https://github.com/opentofu/opentofu/pull/4914))
+
 ## 1.13.11
 
 SECURITY ADVISORIES:
