@@ -12,6 +12,7 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
+	"github.com/opentofu/opentofu/internal/engine/contextstop"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/states"
@@ -55,6 +56,11 @@ func (dt *DataResourceType) Read(ctx context.Context, req *DataResourceReadReque
 		ResourceAddr: dispAddr.InstanceAddr,
 	}
 
+	diags = diags.Append(contextstop.CheckStop(ctx))
+	if diags.HasErrors() {
+		return nil, diags
+	}
+
 	providerResp := dt.client.ReadDataSource(ctx, providerReq)
 
 	// TODO Attach config to response diagnostics using InConfigBody
@@ -67,6 +73,7 @@ func (dt *DataResourceType) Read(ctx context.Context, req *DataResourceReadReque
 	// abstraction to make a best effort to interpret attribute paths against
 	// whatever the valuer was evaluating.
 	diags = diags.Append(providerResp.Diagnostics)
+	diags = diags.Append(contextstop.CheckStop(ctx))
 
 	newVal := providerResp.State
 	if newVal == cty.NilVal {

@@ -412,7 +412,6 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 	if cb := tracer.StartManagedResourceInstanceObjectPlanChanges; cb != nil {
 		planChangesCtx = cb(ctx, inst.Addr.CurrentObject(), current.Value, configVal)
 	}
-	diags = diags.Append(contextstop.CheckStop(planChangesCtx))
 	if diags.HasErrors() {
 		return ret, diags
 	}
@@ -426,7 +425,6 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		if cb := tracer.EndManagedResourceInstanceObjectPlanChanges; cb != nil {
 			cb(planChangesCtx, inst.Addr.CurrentObject(), plans.NoOp, current.Value, cty.DynamicVal, diags)
 		}
-		diags = diags.Append(contextstop.CheckStop(planChangesCtx))
 		return ret, diags
 	}
 
@@ -656,7 +654,6 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		}
 		cb(planChangesCtx, inst.Addr.CurrentObject(), plannedAction, current.Value, plannedVal, diags)
 	}
-	diags = diags.Append(contextstop.CheckStop(planChangesCtx))
 
 	return ret, diags
 }
@@ -1090,7 +1087,6 @@ func processImport(
 	if cb := tracer.EndManagedResourceInstanceObjectImport; cb != nil {
 		cb(importCtx, addr)
 	}
-	diags = diags.Append(contextstop.CheckStop(importCtx))
 
 	// Fake updatedState for refresh
 	importStateFull := &states.ResourceInstanceObjectFullSrc{
