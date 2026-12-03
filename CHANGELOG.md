@@ -2,6 +2,9 @@ The v1.13.x release series is supported until **August 1 2027**.
 
 ## 1.13.12 (Unreleased)
 
+BUG FIXES:
+- Added warning when identities are present in resource moves as they are not yet supported. ([#4921](https://github.com/opentofu/opentofu/pull/4920))
+
 ## 1.13.11
 
 SECURITY ADVISORIES:
