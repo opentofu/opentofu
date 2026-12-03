@@ -2,6 +2,9 @@ The v1.13.x release series is supported until **August 1 2027**.
 
 ## 1.13.12 (Unreleased)
 
+BUG FIXES:
+- Properly handle retry error handling race condition in s3 native locking. ([#4911](https://github.com/opentofu/opentofu/pull/4911))
+
 ## 1.13.11
 
 SECURITY ADVISORIES:
