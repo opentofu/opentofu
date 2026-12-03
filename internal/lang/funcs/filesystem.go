@@ -27,7 +27,15 @@ import (
 // MakeFileFunc constructs a function that takes a file path and returns the
 // contents of that file, either directly as a string (where valid UTF-8 is
 // required) or as a string containing base64 bytes.
-func MakeFileFunc(baseDir string, encBase64 bool) function.Function {
+//
+// If root is non-nil then file access will be performed via that root, thereby
+// preventing access to anything the root cannot access. The function
+// automatically transforms absolute paths so that they are relative to
+// root.Name() before passing them to the root functions, so callers are still
+// allowed to use absolute paths as long as they refer to files under that
+// root. If root is nil then all valid local filesystem paths are accepted
+// without restriction.
+func MakeFileFunc(baseDir string, root *os.Root, encBase64 bool) function.Function {
 	return function.New(&function.Spec{
 		Params: []function.Parameter{
 			{
@@ -41,7 +49,7 @@ func MakeFileFunc(baseDir string, encBase64 bool) function.Function {
 		Impl: func(args []cty.Value, retType cty.Type) (cty.Value, error) {
 			pathArg, pathMarks := args[0].Unmark()
 			path := pathArg.AsString()
-			src, err := readFileBytes(baseDir, path, pathMarks)
+			src, err := readFileBytes(baseDir, path, pathMarks, root)
 			if err != nil {
 				err = function.NewArgError(0, err)
 				return cty.UnknownVal(cty.String), err
@@ -117,10 +125,10 @@ func (err ErrorTemplateRecursionLimit) Error() string {
 //
 // As a special exception, a referenced template file may call the templatefile
 // function, with a recursion depth limit providing an error when reached
-func MakeTemplateFileFunc(baseDir string, funcsCb func() map[string]function.Function) function.Function {
-	return makeTemplateFileFuncImpl(baseDir, funcsCb, 0)
+func MakeTemplateFileFunc(baseDir string, funcsCb func() map[string]function.Function, root *os.Root) function.Function {
+	return makeTemplateFileFuncImpl(baseDir, funcsCb, root, 0)
 }
-func makeTemplateFileFuncImpl(baseDir string, funcsCb func() map[string]function.Function, depth int) function.Function {
+func makeTemplateFileFuncImpl(baseDir string, funcsCb func() map[string]function.Function, root *os.Root, depth int) function.Function {
 	params := []function.Parameter{
 		{
 			Name:        "path",
@@ -145,7 +153,7 @@ func makeTemplateFileFuncImpl(baseDir string, funcsCb func() map[string]function
 
 		// We re-use File here to ensure the same filename interpretation
 		// as it does, along with its other safety checks.
-		templateValue, err := File(baseDir, cty.StringVal(path).WithMarks(marks))
+		templateValue, err := File(baseDir, root, cty.StringVal(path).WithMarks(marks))
 		if err != nil {
 			return nil, err
 		}
@@ -167,7 +175,7 @@ func makeTemplateFileFuncImpl(baseDir string, funcsCb func() map[string]function
 		for name, fn := range givenFuncs {
 			if name == "templatefile" {
 				// Increment the recursion depth counter
-				funcs[name] = makeTemplateFileFuncImpl(baseDir, funcsCb, depth+1)
+				funcs[name] = makeTemplateFileFuncImpl(baseDir, funcsCb, root, depth+1)
 				continue
 			}
 			funcs[name] = fn
@@ -211,8 +219,11 @@ func makeTemplateFileFuncImpl(baseDir string, funcsCb func() map[string]function
 }
 
 // MakeFileExistsFunc constructs a function that takes a path
-// and determines whether a file exists at that path
-func MakeFileExistsFunc(baseDir string) function.Function {
+// and determines whether a file exists at that path.
+//
+// Uses the given root if it's non-nil, or allows access to the full filesystem
+// otherwise.
+func MakeFileExistsFunc(baseDir string, root *os.Root) function.Function {
 	return function.New(&function.Spec{
 		Params: []function.Parameter{
 			{
@@ -238,7 +249,16 @@ func MakeFileExistsFunc(baseDir string) function.Function {
 			// Ensure that the path is canonical for the host OS
 			path = filepath.Clean(path)
 
-			fi, err := os.Stat(path)
+			var fi os.FileInfo
+			if root != nil {
+				var rootRelPath string
+				rootRelPath, err = filepathForRoot(path, root)
+				if err == nil {
+					fi, err = root.Stat(rootRelPath)
+				}
+			} else {
+				fi, err = os.Stat(path)
+			}
 			if err != nil {
 				if os.IsNotExist(err) {
 					return cty.False.WithMarks(pathMarks), nil
@@ -280,7 +300,7 @@ func MakeFileExistsFunc(baseDir string) function.Function {
 
 // MakeFileSetFunc constructs a function that takes a glob pattern
 // and enumerates a file set from that pattern
-func MakeFileSetFunc(baseDir string) function.Function {
+func MakeFileSetFunc(baseDir string, root *os.Root) function.Function {
 	return function.New(&function.Spec{
 		Params: []function.Parameter{
 			{
@@ -297,6 +317,18 @@ func MakeFileSetFunc(baseDir string) function.Function {
 		Type:         function.StaticReturnType(cty.Set(cty.String)),
 		RefineResult: refineNotNull,
 		Impl: func(args []cty.Value, retType cty.Type) (cty.Value, error) {
+			// The third-party "doublestar" library we use to implement globbing
+			// unfortunately doesn't support os.Root-based access in the version
+			// we've currently selected, and so we just deny use of this
+			// function altogether in any context where a root directory
+			// constraint is being applied. Perhaps we'll be able to support
+			// this one day if a later version of this library adds support,
+			// but right now it only supports the "io/fs" abstraction whose
+			// path syntax is not compatible with the OS path syntax.
+			if root != nil {
+				return cty.UnknownVal(cty.Set(cty.String)), fmt.Errorf("the fileset function is not available in this context")
+			}
+
 			pathArg, pathMarks := args[0].Unmark()
 			path := pathArg.AsString()
 			patternArg, patternMarks := args[1].Unmark()
@@ -418,7 +450,7 @@ var PathExpandFunc = function.New(&function.Spec{
 	},
 })
 
-func openFile(baseDir, path string) (*os.File, error) {
+func openFile(baseDir, path string, root *os.Root) (*os.File, error) {
 	path, err := homedir.Expand(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to expand ~: %w", err)
@@ -431,11 +463,46 @@ func openFile(baseDir, path string) (*os.File, error) {
 	// Ensure that the path is canonical for the host OS
 	path = filepath.Clean(path)
 
+	if root != nil {
+		rootRelPath, err := filepathForRoot(path, root)
+		if err != nil {
+			return nil, err
+		}
+		return root.Open(rootRelPath)
+	}
 	return os.Open(path)
 }
 
-func readFileBytes(baseDir, path string, marks cty.ValueMarks) ([]byte, error) {
-	f, err := openFile(baseDir, path)
+// filepathForRoot prepares the given path to be used with methods of the given
+// root, by making it relative to the root's base directory if possible and
+// returning an error if not.
+//
+// The given path should already have been made absolute for the host filesystem
+// before calling this function.
+//
+// This function performs syntax-based path manipulation only and does not
+// guarantee that access to the given path through the root would actually
+// succeed. For example, there might not actually be any file at the given
+// path, or the path might refer to a symlink that itself points outside of
+// the root.
+func filepathForRoot(givenPath string, root *os.Root) (string, error) {
+	rootPath := root.Name()
+	rootRelPath, err := filepath.Rel(rootPath, givenPath)
+	const parentPrefix = ".." + string(os.PathSeparator)
+	if err != nil || strings.HasPrefix(rootRelPath, parentPrefix) {
+		// We'll make a best effort to use an absolute path if possible, since
+		// that'll make for a more actionable error message. This should generally
+		// be possible unless something very weird is going on.
+		if absPath, err := filepath.Abs(rootPath); err == nil {
+			rootPath = absPath
+		}
+		return "", fmt.Errorf("filesystem functions used in this context may only access paths under the prefix %s", rootPath)
+	}
+	return rootRelPath, nil
+}
+
+func readFileBytes(baseDir, path string, marks cty.ValueMarks, root *os.Root) ([]byte, error) {
+	f, err := openFile(baseDir, path, root)
 	if err != nil {
 		if os.IsNotExist(err) {
 			// An extra OpenTofu-specific hint for this situation
@@ -458,30 +525,30 @@ func readFileBytes(baseDir, path string, marks cty.ValueMarks) ([]byte, error) {
 // The file must contain valid UTF-8 bytes, or this function will return an error.
 //
 // The underlying function implementation works relative to a particular base
-// directory, so this wrapper takes a base directory string and uses it to
-// construct the underlying function before calling it.
-func File(baseDir string, path cty.Value) (cty.Value, error) {
-	fn := MakeFileFunc(baseDir, false)
+// directory and root, so this wrapper takes a base directory string and uses it
+// to construct the underlying function before calling it.
+func File(baseDir string, root *os.Root, path cty.Value) (cty.Value, error) {
+	fn := MakeFileFunc(baseDir, root, false)
 	return fn.Call([]cty.Value{path})
 }
 
 // FileExists determines whether a file exists at the given path.
 //
 // The underlying function implementation works relative to a particular base
-// directory, so this wrapper takes a base directory string and uses it to
-// construct the underlying function before calling it.
-func FileExists(baseDir string, path cty.Value) (cty.Value, error) {
-	fn := MakeFileExistsFunc(baseDir)
+// directory and root, so this wrapper takes a base directory string and uses it
+// to construct the underlying function before calling it.
+func FileExists(baseDir string, root *os.Root, path cty.Value) (cty.Value, error) {
+	fn := MakeFileExistsFunc(baseDir, root)
 	return fn.Call([]cty.Value{path})
 }
 
 // FileSet enumerates a set of files given a glob pattern
 //
 // The underlying function implementation works relative to a particular base
-// directory, so this wrapper takes a base directory string and uses it to
-// construct the underlying function before calling it.
-func FileSet(baseDir string, path, pattern cty.Value) (cty.Value, error) {
-	fn := MakeFileSetFunc(baseDir)
+// directory and root, so this wrapper takes a base directory string and uses it
+// to construct the underlying function before calling it.
+func FileSet(baseDir string, root *os.Root, path, pattern cty.Value) (cty.Value, error) {
+	fn := MakeFileSetFunc(baseDir, root)
 	return fn.Call([]cty.Value{path, pattern})
 }
 
@@ -490,10 +557,10 @@ func FileSet(baseDir string, path, pattern cty.Value) (cty.Value, error) {
 // The bytes from the file are encoded as base64 before returning.
 //
 // The underlying function implementation works relative to a particular base
-// directory, so this wrapper takes a base directory string and uses it to
-// construct the underlying function before calling it.
-func FileBase64(baseDir string, path cty.Value) (cty.Value, error) {
-	fn := MakeFileFunc(baseDir, true)
+// directory and optional root, so this wrapper takes a base directory string
+// and uses it to construct the underlying function before calling it.
+func FileBase64(baseDir string, root *os.Root, path cty.Value) (cty.Value, error) {
+	fn := MakeFileFunc(baseDir, root, true)
 	return fn.Call([]cty.Value{path})
 }
 

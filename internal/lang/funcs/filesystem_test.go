@@ -57,7 +57,7 @@ func TestFile(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(fmt.Sprintf("File(\".\", %#v)", test.Path), func(t *testing.T) {
-			got, err := File(".", test.Path)
+			got, err := File(".", nil, test.Path)
 
 			if test.Err != "" {
 				if err == nil {
@@ -213,9 +213,9 @@ func TestTemplateFile(t *testing.T) {
 	templateFileFn := MakeTemplateFileFunc(".", func() map[string]function.Function {
 		return map[string]function.Function{
 			"join":         stdlib.JoinFunc,
-			"templatefile": MakeFileFunc(".", false), // just a placeholder, since templatefile itself overrides this
+			"templatefile": MakeFileFunc(".", nil, false), // just a placeholder, since templatefile itself overrides this
 		}
-	})
+	}, nil)
 
 	for _, test := range tests {
 		t.Run(fmt.Sprintf("TemplateFile(%#v, %#v)", test.Path, test.Vars), func(t *testing.T) {
@@ -347,7 +347,7 @@ func TestFileExists(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(fmt.Sprintf("FileExists(\".\", %#v)", test.Path), func(t *testing.T) {
-			got, err := FileExists(".", test.Path)
+			got, err := FileExists(".", nil, test.Path)
 
 			if test.Err != "" {
 				if runtime.GOOS == "windows" && strings.Contains(test.Err, "stat") {
@@ -566,7 +566,7 @@ func TestFileSet(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(fmt.Sprintf("FileSet(\".\", %#v, %#v)", test.Path, test.Pattern), func(t *testing.T) {
-			got, err := FileSet(".", test.Path, test.Pattern)
+			got, err := FileSet(".", nil, test.Path, test.Pattern)
 
 			if test.Err != "" {
 				if err == nil {
@@ -612,7 +612,7 @@ func TestFileBase64(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(fmt.Sprintf("FileBase64(\".\", %#v)", test.Path), func(t *testing.T) {
-			got, err := FileBase64(".", test.Path)
+			got, err := FileBase64(".", nil, test.Path)
 
 			if test.Err {
 				if err == nil {
