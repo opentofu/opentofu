@@ -319,6 +319,8 @@ require (
 
 replace github.com/hashicorp/hcl/v2 v2.20.1 => github.com/opentofu/hcl/v2 v2.20.2-0.20251021132045-587d123c2828
 
+replace github.com/hashicorp/go-getter v1.8.8 => ./go-vendor/go-getter
+
 tool (
 	github.com/hashicorp/copywrite
 	github.com/mitchellh/gox

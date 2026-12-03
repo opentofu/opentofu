@@ -20,5 +20,6 @@ project {
     "**/*.pb.go",
     "**/*_string.go",
     "**/mock*.go",
+    "go-vendor/**",
   ]
 }
