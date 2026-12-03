@@ -17,8 +17,10 @@ import (
 	homedir "github.com/mitchellh/go-homedir"
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/function"
 
 	"github.com/opentofu/opentofu/internal/experiments"
+	"github.com/opentofu/opentofu/internal/lang/funcs"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 )
 
@@ -1345,9 +1347,450 @@ func TestFunctions(t *testing.T) {
 	}
 }
 
+func TestFilesystemFuncsConstrainedToRoot(t *testing.T) {
+	// This is a cross-cutting test case for the ability to constrain the
+	// filesystem-related functions to work only beneath a specific prefix,
+	// combined together here because they all share the same test setup.
+	//
+	// Each new filesystem function we add should have some coverage added
+	// here to verify that it's correctly respecting a root prefix constraint.
+
+	allowedPrefix := t.TempDir()
+	disallowedPrefix := t.TempDir()
+	allowedFile := filepath.Join(allowedPrefix, "hello.txt")
+	disallowedFile := filepath.Join(disallowedPrefix, "outside.txt")
+	allowedFileSymlink := filepath.Join(allowedPrefix, "symlink-to-hello.txt")
+	disallowedFileSymlink := filepath.Join(allowedPrefix, "symlink-to-outside.txt")
+
+	// os.Root only allows relative symlinks, so we'll use relative paths
+	// in the symlinks even though allowedPrefix is absolute.
+	// Note that this constraint matches what we want to enforce when installing
+	// remote module packages too -- they aren't supposed to contain absolute
+	// symlinks anyway, because the local directory where they'd be installed
+	// is unpredictable -- so this matches how realistic remote module packages
+	// would be set up.
+	allowedFileSymlinkTarget, err := filepath.Rel(allowedPrefix, allowedFile)
+	if err != nil {
+		t.Fatalf("failed to make %s relative: %s", allowedFile, err)
+	}
+	disallowedFileSymlinkTarget, err := filepath.Rel(allowedPrefix, disallowedFile)
+	if err != nil {
+		t.Fatalf("failed to make %s relative: %s", disallowedFile, err)
+	}
+
+	t.Logf(
+		"testing context:\nenforced root dir:  %s\nallowed file:       %s\ndisallowed file:    %s\nallowed symlink:    %s -> %s\ndisallowed symlink: %s -> %s",
+		allowedPrefix,
+		allowedFile,
+		disallowedFile,
+		allowedFileSymlink, allowedFileSymlinkTarget,
+		disallowedFileSymlink, disallowedFileSymlinkTarget,
+	)
+
+	err = os.WriteFile(allowedFile, []byte("hello, world!"), os.ModePerm)
+	if err != nil {
+		t.Fatalf("failed to create hello.txt: %s", err)
+	}
+	err = os.WriteFile(disallowedFile, []byte("can't touch this"), os.ModePerm)
+	if err != nil {
+		t.Fatalf("failed to create outside.txt: %s", err)
+	}
+	symlinkEnabled := true
+	err = os.Symlink(disallowedFileSymlinkTarget, disallowedFileSymlink)
+	if err != nil {
+		// We tolerate this error because some older Windows versions don't
+		// allow unprivileged users to create symlinks, and even modern Windows
+		// versions only allow this for systems where "Developer Mode" is
+		// enabled. We'll just skip the symlink-related tests in that case.
+		t.Logf("failed to create symlink from %s to %s: %s", disallowedFileSymlink, disallowedFile, err)
+		symlinkEnabled = false
+	}
+	err = os.Symlink(allowedFileSymlinkTarget, allowedFileSymlink)
+	if err != nil {
+		// (as above)
+		t.Logf("failed to create symlink from %s to %s: %s", allowedFileSymlink, allowedFile, err)
+		symlinkEnabled = false
+	}
+
+	type CallFunc func(...cty.Value) (cty.Value, error)
+	type FunctionTest struct {
+		Run        func(t *testing.T, call CallFunc) (cty.Value, error)
+		WantResult cty.Value
+		WantError  string
+	}
+	type FunctionTests struct {
+		MakeFunction func(t *testing.T, baseDir string, root *os.Root) function.Function
+
+		Inside         FunctionTest
+		InsideSymlink  FunctionTest
+		Outside        FunctionTest
+		OutsideSymlink FunctionTest
+	}
+
+	// We're testing for specific error strings here because for this test it's
+	// important that the failure is definitely one representing an access
+	// outside of the root, but there is not guaranteed error representation
+	// for that situation. It's okay to update these expected error strings
+	// for future versions of Go as long as we verify that the newly-returned
+	// error is representing an equivalent "access outside of root" situation.
+	syntaxBasedErr := "filesystem functions used in this context may only access paths under the prefix " + allowedPrefix
+	dynamicEscapeErr := func(filename string) string {
+		return fmt.Sprintf("openat %s: path escapes from parent", filename)
+	}
+	dynamicStatErr := func(filename string) string {
+		return fmt.Sprintf("failed to stat %q", filename)
+	}
+
+	tests := map[string]FunctionTests{
+		"file": FunctionTests{
+			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
+				return funcs.MakeFileFunc(baseDir, root, false)
+			},
+			Inside: FunctionTest{
+				Run: func(t *testing.T, fileFunc CallFunc) (cty.Value, error) {
+					return fileFunc(cty.StringVal(allowedFile))
+				},
+				WantResult: cty.StringVal("hello, world!"),
+			},
+			InsideSymlink: FunctionTest{
+				Run: func(t *testing.T, fileFunc CallFunc) (cty.Value, error) {
+					return fileFunc(cty.StringVal(allowedFileSymlink))
+				},
+				WantResult: cty.StringVal("hello, world!"),
+			},
+			Outside: FunctionTest{
+				Run: func(t *testing.T, fileFunc CallFunc) (cty.Value, error) {
+					return fileFunc(cty.StringVal(disallowedFile))
+				},
+				WantError: syntaxBasedErr,
+			},
+			OutsideSymlink: FunctionTest{
+				Run: func(t *testing.T, fileFunc CallFunc) (cty.Value, error) {
+					return fileFunc(cty.StringVal(disallowedFileSymlink))
+				},
+				WantError: dynamicEscapeErr("symlink-to-outside.txt"),
+			},
+		},
+		"filebase64": FunctionTests{
+			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
+				return funcs.MakeFileFunc(baseDir, root, true)
+			},
+			Inside: FunctionTest{
+				Run: func(t *testing.T, filebase64Func CallFunc) (cty.Value, error) {
+					return filebase64Func(cty.StringVal(allowedFile))
+				},
+				WantResult: cty.StringVal("aGVsbG8sIHdvcmxkIQ=="), // base64 encoding of "hello, world!"
+			},
+			InsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filebase64Func CallFunc) (cty.Value, error) {
+					return filebase64Func(cty.StringVal(allowedFileSymlink))
+				},
+				WantResult: cty.StringVal("aGVsbG8sIHdvcmxkIQ=="), // base64 encoding of "hello, world!"
+			},
+			Outside: FunctionTest{
+				Run: func(t *testing.T, filebase64Func CallFunc) (cty.Value, error) {
+					return filebase64Func(cty.StringVal(disallowedFile))
+				},
+				WantError: syntaxBasedErr,
+			},
+			OutsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filebase64Func CallFunc) (cty.Value, error) {
+					return filebase64Func(cty.StringVal(disallowedFileSymlink))
+				},
+				WantError: dynamicEscapeErr("symlink-to-outside.txt"),
+			},
+		},
+		"fileexists": FunctionTests{
+			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
+				return funcs.MakeFileExistsFunc(baseDir, root)
+			},
+			Inside: FunctionTest{
+				Run: func(t *testing.T, fileexistsFunc CallFunc) (cty.Value, error) {
+					return fileexistsFunc(cty.StringVal(allowedFile))
+				},
+				WantResult: cty.True,
+			},
+			InsideSymlink: FunctionTest{
+				Run: func(t *testing.T, fileexistsFunc CallFunc) (cty.Value, error) {
+					return fileexistsFunc(cty.StringVal(allowedFileSymlink))
+				},
+				WantResult: cty.True,
+			},
+			Outside: FunctionTest{
+				Run: func(t *testing.T, fileexistsFunc CallFunc) (cty.Value, error) {
+					return fileexistsFunc(cty.StringVal(disallowedFile))
+				},
+				WantError: dynamicStatErr(disallowedFile),
+			},
+			OutsideSymlink: FunctionTest{
+				Run: func(t *testing.T, fileexistsFunc CallFunc) (cty.Value, error) {
+					return fileexistsFunc(cty.StringVal(disallowedFileSymlink))
+				},
+				WantError: dynamicStatErr(disallowedFileSymlink),
+			},
+		},
+		"fileset": FunctionTests{
+			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
+				return funcs.MakeFileSetFunc(baseDir, root)
+			},
+			Inside: FunctionTest{
+				Run: func(t *testing.T, filesetFunc CallFunc) (cty.Value, error) {
+					return filesetFunc(cty.StringVal(allowedPrefix), cty.StringVal("*.txt"))
+				},
+				// Because the "doublestar" library used by this function does
+				// not have os.Root support, we're accepting that this particular
+				// function just doesn't work at all in constrained contexts
+				// for now. We might improve on this later if doublestar gets
+				// os.Root support.
+				WantError: `the fileset function is not available in this context`,
+			},
+			Outside: FunctionTest{
+				Run: func(t *testing.T, filesetFunc CallFunc) (cty.Value, error) {
+					return filesetFunc(cty.StringVal(disallowedPrefix), cty.StringVal("*.txt"))
+				},
+				WantError: `the fileset function is not available in this context`,
+			},
+			// We skip the symlink-related functions here for now because this
+			// function doesn't perform any filesystem access at all when an
+			// os.Root is provided, and we don't have any directory symlinks
+			// in the test context to test through anyway.
+		},
+		"filebase64sha256": FunctionTests{
+			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
+				return funcs.MakeFileBase64Sha256Func(baseDir, root)
+			},
+			Inside: FunctionTest{
+				Run: func(t *testing.T, filebase64sha256Func CallFunc) (cty.Value, error) {
+					return filebase64sha256Func(cty.StringVal(allowedFile))
+				},
+				WantResult: cty.StringVal("aOZWslHmfoNYvvhIOrDVHGYZ8+ehqfDnWDjUH/No9yg="), // base64 encoding of sha256 hash of "hello, world!"
+			},
+			InsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filebase64sha256Func CallFunc) (cty.Value, error) {
+					return filebase64sha256Func(cty.StringVal(allowedFileSymlink))
+				},
+				WantResult: cty.StringVal("aOZWslHmfoNYvvhIOrDVHGYZ8+ehqfDnWDjUH/No9yg="), // base64 encoding of sha256 hash of "hello, world!"
+			},
+			Outside: FunctionTest{
+				Run: func(t *testing.T, filebase64sha256Func CallFunc) (cty.Value, error) {
+					return filebase64sha256Func(cty.StringVal(disallowedFile))
+				},
+				WantError: syntaxBasedErr,
+			},
+			OutsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filebase64sha256Func CallFunc) (cty.Value, error) {
+					return filebase64sha256Func(cty.StringVal(disallowedFileSymlink))
+				},
+				WantError: dynamicEscapeErr("symlink-to-outside.txt"),
+			},
+		},
+		"filebase64sha512": FunctionTests{
+			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
+				return funcs.MakeFileBase64Sha512Func(baseDir, root)
+			},
+			Inside: FunctionTest{
+				Run: func(t *testing.T, filebase64sha512Func CallFunc) (cty.Value, error) {
+					return filebase64sha512Func(cty.StringVal(allowedFile))
+				},
+				WantResult: cty.StringVal("bCYYNY2gfIMLiMWvjDU1CA6OYDyIuJECiiWczbmsgC0PwBcMmdWK/88AeGzhiPxddT6MZiivIHHDJw1QRFxLHA=="), // base64 encoding of sha512 hash of "hello, world!"
+			},
+			InsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filebase64sha512Func CallFunc) (cty.Value, error) {
+					return filebase64sha512Func(cty.StringVal(allowedFileSymlink))
+				},
+				WantResult: cty.StringVal("bCYYNY2gfIMLiMWvjDU1CA6OYDyIuJECiiWczbmsgC0PwBcMmdWK/88AeGzhiPxddT6MZiivIHHDJw1QRFxLHA=="), // base64 encoding of sha512 hash of "hello, world!"
+			},
+			Outside: FunctionTest{
+				Run: func(t *testing.T, filebase64sha512Func CallFunc) (cty.Value, error) {
+					return filebase64sha512Func(cty.StringVal(disallowedFile))
+				},
+				WantError: syntaxBasedErr,
+			},
+			OutsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filebase64sha512Func CallFunc) (cty.Value, error) {
+					return filebase64sha512Func(cty.StringVal(disallowedFileSymlink))
+				},
+				WantError: dynamicEscapeErr("symlink-to-outside.txt"),
+			},
+		},
+		"filemd5": FunctionTests{
+			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
+				return funcs.MakeFileMd5Func(baseDir, root)
+			},
+			Inside: FunctionTest{
+				Run: func(t *testing.T, filemd5Func CallFunc) (cty.Value, error) {
+					return filemd5Func(cty.StringVal(allowedFile))
+				},
+				WantResult: cty.StringVal("3adbbad1791fbae3ec908894c4963870"), // hex encoding of md5 hash of "hello, world!"
+			},
+			InsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filemd5Func CallFunc) (cty.Value, error) {
+					return filemd5Func(cty.StringVal(allowedFileSymlink))
+				},
+				WantResult: cty.StringVal("3adbbad1791fbae3ec908894c4963870"), // hex encoding of md5 hash of "hello, world!"
+			},
+			Outside: FunctionTest{
+				Run: func(t *testing.T, filemd5Func CallFunc) (cty.Value, error) {
+					return filemd5Func(cty.StringVal(disallowedFile))
+				},
+				WantError: syntaxBasedErr,
+			},
+			OutsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filemd5Func CallFunc) (cty.Value, error) {
+					return filemd5Func(cty.StringVal(disallowedFileSymlink))
+				},
+				WantError: dynamicEscapeErr("symlink-to-outside.txt"),
+			},
+		},
+		"filesha1": FunctionTests{
+			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
+				return funcs.MakeFileSha1Func(baseDir, root)
+			},
+			Inside: FunctionTest{
+				Run: func(t *testing.T, filesha1Func CallFunc) (cty.Value, error) {
+					return filesha1Func(cty.StringVal(allowedFile))
+				},
+				WantResult: cty.StringVal("1f09d30c707d53f3d16c530dd73d70a6ce7596a9"), // hex encoding of sha1 hash of "hello, world!"
+			},
+			InsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filesha1Func CallFunc) (cty.Value, error) {
+					return filesha1Func(cty.StringVal(allowedFileSymlink))
+				},
+				WantResult: cty.StringVal("1f09d30c707d53f3d16c530dd73d70a6ce7596a9"), // hex encoding of sha1 hash of "hello, world!"
+			},
+			Outside: FunctionTest{
+				Run: func(t *testing.T, filesha1Func CallFunc) (cty.Value, error) {
+					return filesha1Func(cty.StringVal(disallowedFile))
+				},
+				WantError: syntaxBasedErr,
+			},
+			OutsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filesha1Func CallFunc) (cty.Value, error) {
+					return filesha1Func(cty.StringVal(disallowedFileSymlink))
+				},
+				WantError: dynamicEscapeErr("symlink-to-outside.txt"),
+			},
+		},
+		"filesha256": FunctionTests{
+			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
+				return funcs.MakeFileSha256Func(baseDir, root)
+			},
+			Inside: FunctionTest{
+				Run: func(t *testing.T, filesha256Func CallFunc) (cty.Value, error) {
+					return filesha256Func(cty.StringVal(allowedFile))
+				},
+				WantResult: cty.StringVal("68e656b251e67e8358bef8483ab0d51c6619f3e7a1a9f0e75838d41ff368f728"), // hex encoding of sha256 hash of "hello, world!"
+			},
+			InsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filesha256Func CallFunc) (cty.Value, error) {
+					return filesha256Func(cty.StringVal(allowedFileSymlink))
+				},
+				WantResult: cty.StringVal("68e656b251e67e8358bef8483ab0d51c6619f3e7a1a9f0e75838d41ff368f728"), // hex encoding of sha256 hash of "hello, world!"
+			},
+			Outside: FunctionTest{
+				Run: func(t *testing.T, filesha256Func CallFunc) (cty.Value, error) {
+					return filesha256Func(cty.StringVal(disallowedFile))
+				},
+				WantError: syntaxBasedErr,
+			},
+			OutsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filesha256Func CallFunc) (cty.Value, error) {
+					return filesha256Func(cty.StringVal(disallowedFileSymlink))
+				},
+				WantError: dynamicEscapeErr("symlink-to-outside.txt"),
+			},
+		},
+		"filesha512": FunctionTests{
+			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
+				return funcs.MakeFileSha512Func(baseDir, root)
+			},
+			Inside: FunctionTest{
+				Run: func(t *testing.T, filesha512Func CallFunc) (cty.Value, error) {
+					return filesha512Func(cty.StringVal(allowedFile))
+				},
+				WantResult: cty.StringVal("6c2618358da07c830b88c5af8c3535080e8e603c88b891028a259ccdb9ac802d0fc0170c99d58affcf00786ce188fc5d753e8c6628af2071c3270d50445c4b1c"), // hex encoding of sha512 hash of "hello, world!"
+			},
+			InsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filesha512Func CallFunc) (cty.Value, error) {
+					return filesha512Func(cty.StringVal(allowedFileSymlink))
+				},
+				WantResult: cty.StringVal("6c2618358da07c830b88c5af8c3535080e8e603c88b891028a259ccdb9ac802d0fc0170c99d58affcf00786ce188fc5d753e8c6628af2071c3270d50445c4b1c"), // hex encoding of sha512 hash of "hello, world!"
+			},
+			Outside: FunctionTest{
+				Run: func(t *testing.T, filesha512Func CallFunc) (cty.Value, error) {
+					return filesha512Func(cty.StringVal(disallowedFile))
+				},
+				WantError: syntaxBasedErr,
+			},
+			OutsideSymlink: FunctionTest{
+				Run: func(t *testing.T, filesha512Func CallFunc) (cty.Value, error) {
+					return filesha512Func(cty.StringVal(disallowedFileSymlink))
+				},
+				WantError: dynamicEscapeErr("symlink-to-outside.txt"),
+			},
+		},
+	}
+	runFunctionTest := func(t *testing.T, fn function.Function, name string, test *FunctionTest, enabled bool) {
+		t.Helper()
+		if test.Run == nil {
+			// This subtest is presumably not relevant to the current function
+			return
+		}
+		t.Run(name, func(t *testing.T) {
+			if test.WantError != "" && test.WantResult != cty.NilVal {
+				t.Error("test case should not have both WantResult and WantError")
+			}
+			if test.WantError == "" && test.WantResult == cty.NilVal {
+				t.Error("test case should set one of WantResult or WantError")
+			}
+			if !enabled {
+				t.Skip("could not create symlinks")
+			}
+			// This little adapter function is just to make the calls inside
+			// the individual test cases a little more succinct by using
+			// varargs instead of an explicit slice.
+			call := func(args ...cty.Value) (cty.Value, error) {
+				return fn.Call(args)
+			}
+			gotResult, gotErr := test.Run(t, call)
+			if test.WantError == "" {
+				if gotErr != nil {
+					t.Fatalf("unexpected error\ngot error: %s\nwant: %#v", gotErr.Error(), test.WantResult)
+				}
+				if got, want := gotResult, test.WantResult; !want.RawEquals(got) {
+					t.Errorf("wrong result\ngot:  %#v\nwant: %#v", got, want)
+				}
+			} else {
+				if gotErr == nil {
+					t.Fatalf("unexpected success\nwant error: %s", test.WantError)
+				}
+				if got, want := gotErr.Error(), test.WantError; got != want {
+					t.Errorf("wrong error\ngot:  %s\nwant: %s", got, want)
+				}
+			}
+		})
+	}
+
+	root, err := os.OpenRoot(allowedPrefix)
+	if err != nil {
+		t.Fatalf("failed to open os.Root for %s: %s", allowedPrefix, err)
+	}
+	defer root.Close() // otherwise "root" can block deleting the temporary directory after the test completes
+
+	for funcName, funcTests := range tests {
+		t.Run(funcName, func(t *testing.T) {
+			fn := funcTests.MakeFunction(t, allowedPrefix, root)
+			runFunctionTest(t, fn, "inside", &funcTests.Inside, true)
+			runFunctionTest(t, fn, "outside", &funcTests.Outside, true)
+			runFunctionTest(t, fn, "inside through symlink", &funcTests.InsideSymlink, symlinkEnabled)
+			runFunctionTest(t, fn, "outside through symlink", &funcTests.OutsideSymlink, symlinkEnabled)
+		})
+	}
+}
+
 func TestFunctionsPrefixedCorrectly(t *testing.T) {
 	dir := t.TempDir()
-	baseFuncs := makeBaseFunctionTable(dir)
+	baseFuncs := makeBaseFunctionTable(dir, nil)
 	s := &Scope{BaseDir: dir}
 	got := s.Functions()
 

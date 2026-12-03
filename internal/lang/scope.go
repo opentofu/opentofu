@@ -7,6 +7,7 @@ package lang
 
 import (
 	"context"
+	"os"
 	"sync"
 	"time"
 
@@ -50,6 +51,11 @@ type Scope struct {
 	// BaseDir is the base directory used by any interpolation functions that
 	// accept filesystem paths as arguments.
 	BaseDir string
+
+	// FilesystemRoot is an optional [os.Root] that, if non-nil, constrains
+	// what subset of the local filesystem is accessible through the filesystem
+	// functions.
+	FilesystemRoot *os.Root
 
 	// PureOnly can be set to true to request that any non-pure functions
 	// produce unknown value results rather than actually executing. This is
