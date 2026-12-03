@@ -16,6 +16,7 @@ import (
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/configs/configschema"
+	"github.com/opentofu/opentofu/internal/engine/contextstop"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/tfdiags"
@@ -30,7 +31,10 @@ type ManagedResourceMoveStateRequest struct {
 }
 
 func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResourceMoveStateRequest, dispAddr addrs.AbsResourceInstanceObject) (*ValueWithPrivate, tfdiags.Diagnostics) {
-	var diags tfdiags.Diagnostics
+	diags := contextstop.CheckStop(ctx)
+	if diags.HasErrors() {
+		return nil, diags
+	}
 
 	// log.Printf("[TRACE] moveResourceStateTransform: new address: %s, previous address: %s", inst.Addr, prevRunAddr)
 	moveReq := providers.MoveResourceStateRequest{
@@ -45,7 +49,7 @@ func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResour
 		TargetTypeName: rt.typeName,
 	}
 	resp := rt.client.MoveResourceState(ctx, moveReq)
-	diags = diags.Append(resp.Diagnostics)
+	diags = diags.Append(resp.Diagnostics, contextstop.CheckStop(ctx))
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -68,7 +72,10 @@ type ManagedResourceUpgradeStateRequest struct {
 }
 
 func (rt *ManagedResourceType) UpgradeState(ctx context.Context, req *ManagedResourceUpgradeStateRequest, dispAddr addrs.AbsResourceInstanceObject) (*ValueWithPrivate, tfdiags.Diagnostics) {
-	var diags tfdiags.Diagnostics
+	diags := contextstop.CheckStop(ctx)
+	if diags.HasErrors() {
+		return nil, diags
+	}
 
 	schema, moreDiags := rt.LoadSchema(ctx)
 	diags = diags.Append(moreDiags)
@@ -115,7 +122,7 @@ func (rt *ManagedResourceType) UpgradeState(ctx context.Context, req *ManagedRes
 		RawStateJSON: req.ValueJSON,
 	}
 	upgradeResp := rt.client.UpgradeResourceState(ctx, upgradeReq)
-	diags = diags.Append(upgradeResp.Diagnostics)
+	diags = diags.Append(upgradeResp.Diagnostics, contextstop.CheckStop(ctx))
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -141,13 +148,15 @@ type ManagedResourceStateWithIdentity struct {
 }
 
 func (rt *ManagedResourceType) ImportState(ctx context.Context, req *ManagedResourceImportStateRequest, dispAddr addrs.AbsResourceInstanceObject) (*ManagedResourceStateWithIdentity, tfdiags.Diagnostics) {
-	var diags tfdiags.Diagnostics
-
+	diags := contextstop.CheckStop(ctx)
+	if diags.HasErrors() {
+		return nil, diags
+	}
 	resp := rt.client.ImportResourceState(ctx, providers.ImportResourceStateRequest{
 		TypeName: rt.typeName,
 		Target:   req.Target,
 	})
-	diags = diags.Append(resp.Diagnostics)
+	diags = diags.Append(resp.Diagnostics, contextstop.CheckStop(ctx))
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -233,8 +242,13 @@ func (rt *ManagedResourceType) RefreshState(ctx context.Context, req *ManagedRes
 		PriorIdentity: req.Identity,
 	}
 
+	diags = diags.Append(contextstop.CheckStop(ctx))
+	if diags.HasErrors() {
+		return nil, diags
+	}
+
 	resp := rt.client.ReadResource(ctx, providerReq)
-	diags = diags.Append(resp.Diagnostics)
+	diags = diags.Append(resp.Diagnostics, contextstop.CheckStop(ctx))
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -357,6 +371,10 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 
 	var resp providers.PlanResourceChangeResponse
 	if !desiredValUnmarked.IsNull() || rt.providerCanPlanDestroy(ctx) {
+		diags = diags.Append(contextstop.CheckStop(ctx))
+		if diags.HasErrors() {
+			return nil, diags
+		}
 		resp = rt.client.PlanResourceChange(ctx, providers.PlanResourceChangeRequest{
 			TypeName:         rt.typeName,
 			PriorState:       currentValUnmarked,
@@ -364,8 +382,9 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 			Config:           desiredValUnmarked,
 			ProposedNewState: proposedValUnmarked,
 		})
-		diags = diags.Append(resp.Diagnostics)
-		if resp.Diagnostics.HasErrors() {
+		stopDiags := contextstop.CheckStop(ctx)
+		diags = diags.Append(resp.Diagnostics, stopDiags)
+		if resp.Diagnostics.HasErrors() || stopDiags.HasErrors() {
 			return nil, diags
 		}
 	} else {
