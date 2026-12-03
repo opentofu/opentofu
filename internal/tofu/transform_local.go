@@ -28,6 +28,9 @@ func (t *LocalTransformer) transformModule(g *Graph, c *configs.Config) error {
 		return nil
 	}
 
+	if c.Module.IsOverridden {
+		return nil
+	}
 	for _, local := range c.Module.Locals {
 		addr := addrs.LocalValue{Name: local.Name}
 		node := &nodeExpandLocal{
