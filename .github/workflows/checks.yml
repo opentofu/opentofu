@@ -184,7 +184,7 @@ jobs:
       contents: read
     uses: opentofu/scripts/.github/workflows/copyright.yml@main
     with:
-      ignore-patterns: "*/.git* */vendor/* */node_modules/* */.workdir* */website/* */tfplugin*.proto"
+      ignore-patterns: "*/.git* */go-vendor/* */vendor/* */node_modules/* */.workdir* */website/* */tfplugin*.proto"
 
   license-checks:
     name: "License Checks"
