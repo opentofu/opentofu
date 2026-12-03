@@ -658,6 +658,8 @@ type MoveResourceStateResponse struct {
 	// The private state of the resource after it has been moved.
 	TargetPrivate []byte
 
+	TargetIdentityBug bool
+
 	// Diagnostics contains any warnings or errors from the method call.
 	Diagnostics tfdiags.Diagnostics
 }
