@@ -148,6 +148,22 @@ func moveResourceStateTransform(args stateTransformArgs) (cty.Value, []byte, tfd
 	}
 	resp := args.provider.MoveResourceState(context.TODO(), req)
 	diags := resp.Diagnostics
+
+	if len(args.objectSrc.IdentityJSON) != 0 {
+		diags = diags.Append(tfdiags.Sourceless(
+			tfdiags.Warning,
+			"Unhandled Resource Identity in Move",
+			"A Resource Identity was present in the \"from\" resource in a declared move. This version of OpenTofu does not correctly handle resource identities in moved statements. This will be fixed in 1.14 and later.",
+		))
+	}
+	if resp.TargetIdentityBug {
+		diags = diags.Append(tfdiags.Sourceless(
+			tfdiags.Warning,
+			"Unhandled Resource Identity in Move",
+			"A Resource Identity was present in the \"to\" resource in a declared move. This version of OpenTofu does not correctly handle resource identities in moved statements. This will be fixed in 1.14 and later.",
+		))
+	}
+
 	if diags.HasErrors() {
 		log.Printf("[TRACE] moveResourceStateTransform: failed - new address: %s %s, previous address: %s %s - diags: %s", args.currentProviderAddr, args.currentAddr, args.prevProviderAddr, args.prevAddr, diags.Err().Error())
 		return cty.NilVal, nil, diags
