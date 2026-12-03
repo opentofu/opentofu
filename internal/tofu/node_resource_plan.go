@@ -377,6 +377,13 @@ func (n *nodeExpandPlannableResource) resourceInstanceSubgraph(ctx context.Conte
 		a.preDestroyRefresh = n.preDestroyRefresh
 		a.generateConfigPath = n.generateConfigPath
 
+		// We must use the PrevRunState here as State has already had it's
+		// provider updated by the expander (because it's cursed)
+		prevProvider := evalCtx.PrevRunState().ResourceProvider(a.Addr.ContainingResource())
+		if prevProvider != nil {
+			a.providerInState = prevProvider.Provider
+		}
+
 		m = &NodePlannableResourceInstance{
 			NodeAbstractResourceInstance: a,
 
