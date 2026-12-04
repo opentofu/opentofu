@@ -507,6 +507,9 @@ func (ops *execOperations) ManagedApply(
 			SchemaVersion:        uint64(schema.Version),
 			SkipDestroy:          plan.NewSkipDestroy,
 
+			Identity:              resp.NewIdentity,
+			IdentitySchemaVersion: new(uint64(schema.IdentitySchemaVersion)),
+
 			// TODO: Propagate the dependencies from the desired object into
 			// the final plan and then populate "Dependencies" here.
 			// TODO: Propagate whether this resource instance has
@@ -524,7 +527,7 @@ func (ops *execOperations) ManagedApply(
 		// Modern: Precise dependencies
 		state.Dependencies = slices.Collect(plan.RequiredResourceInstances.All())
 
-		stateSrc, err := states.EncodeResourceInstanceObjectFull(state, schema.Block.ImpliedType())
+		stateSrc, err := states.EncodeResourceInstanceObjectFull(state, schema.ImpliedType(), schema.ImpliedIdentityType())
 		if err != nil {
 			// This is a worst-case scenario where we've successfully changed
 			// something but we can't represent what changed in the state for some

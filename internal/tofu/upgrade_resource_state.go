@@ -165,7 +165,7 @@ func upgradeResourceStateTransform(args stateTransformArgs) (
 				// to all protobuf target languages so in practice we use int64
 				// on the wire. In future we will change all of our internal
 				// representations to int64 too.
-				Version:         int64(args.currentSchemaVersion),
+				Version:         int64(*args.objectSrc.IdentitySchemaVersion),
 				RawIdentityJSON: args.objectSrc.IdentityJSON,
 			})
 			diags = diags.Append(resp.Diagnostics)

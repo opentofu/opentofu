@@ -13,6 +13,7 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
+	ctyjson "github.com/zclconf/go-cty/cty/json"
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/configs/configschema"
@@ -22,15 +23,37 @@ import (
 )
 
 type ManagedResourceMoveStateRequest struct {
-	Provider      addrs.Provider
-	ResourceType  string
+	Provider     addrs.Provider
+	ResourceType string
+
 	SchemaVersion uint64
 	ValueJSON     []byte
 	Private       []byte
+
+	IdentitySchemaVersion *uint64
+	IdentityJSON          []byte
 }
 
-func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResourceMoveStateRequest, dispAddr addrs.AbsResourceInstanceObject) (*ValueWithPrivate, tfdiags.Diagnostics) {
+func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResourceMoveStateRequest, dispAddr addrs.AbsResourceInstanceObject) (*ManagedResourceStateWithIdentity, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
+
+	schema := rt.client.GetProviderSchema(ctx)
+	if !schema.ServerCapabilities.MoveResourceState {
+		// For providers that don't support this operation at all we'll produce
+		// a more relevant error message because otherwise we'd just return
+		// the generic "Not implemented" error message, which isn't very helpful.
+		// Unfortunately we don't have source information for the "moved" block
+		// in here, so we'll just accept a sourceless diagnostic for now.
+		return nil, tfdiags.New(tfdiags.Sourceless(
+			tfdiags.Error,
+			"Unsupported move between resource types",
+			fmt.Sprintf(
+				"Cannot automatically move %s into %s: provider %s does not support migrating this resource type from provider %s.",
+				req.ResourceType, rt.typeName,
+				req.Provider, rt.providerAddr,
+			),
+		))
+	}
 
 	// log.Printf("[TRACE] moveResourceStateTransform: new address: %s, previous address: %s", inst.Addr, prevRunAddr)
 	moveReq := providers.MoveResourceStateRequest{
@@ -44,6 +67,10 @@ func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResour
 		SourcePrivate:  req.Private,
 		TargetTypeName: rt.typeName,
 	}
+	if req.IdentitySchemaVersion != nil {
+		moveReq.SourceIdentityJSON = req.IdentityJSON
+		moveReq.SourceIdentitySchemaVersion = *req.IdentitySchemaVersion
+	}
 	resp := rt.client.MoveResourceState(ctx, moveReq)
 	diags = diags.Append(resp.Diagnostics)
 	if diags.HasErrors() {
@@ -55,9 +82,12 @@ func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResour
 		return nil, diags
 	}
 
-	return &ValueWithPrivate{
-		Value:   resp.TargetState,
-		Private: resp.TargetPrivate,
+	return &ManagedResourceStateWithIdentity{
+		ValueWithPrivate: ValueWithPrivate{
+			Value:   resp.TargetState,
+			Private: resp.TargetPrivate,
+		},
+		Identity: resp.TargetIdentity,
 	}, diags
 }
 
@@ -65,9 +95,12 @@ type ManagedResourceUpgradeStateRequest struct {
 	SchemaVersion uint64
 	ValueJSON     []byte
 	Private       []byte
+
+	IdentitySchemaVersion *uint64
+	IdentityJSON          []byte
 }
 
-func (rt *ManagedResourceType) UpgradeState(ctx context.Context, req *ManagedResourceUpgradeStateRequest, dispAddr addrs.AbsResourceInstanceObject) (*ValueWithPrivate, tfdiags.Diagnostics) {
+func (rt *ManagedResourceType) UpgradeState(ctx context.Context, req *ManagedResourceUpgradeStateRequest, dispAddr addrs.AbsResourceInstanceObject) (*ManagedResourceStateWithIdentity, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 
 	schema, moreDiags := rt.LoadSchema(ctx)
@@ -125,9 +158,75 @@ func (rt *ManagedResourceType) UpgradeState(ctx context.Context, req *ManagedRes
 		return nil, diags
 	}
 
-	return &ValueWithPrivate{
-		Value:   upgradeResp.UpgradedState,
-		Private: req.Private, // Pass through
+	var newIdentity cty.Value
+	// If the prior object has identity information then we might need to
+	// upgrade that to the latest schema version too.
+	if req.IdentitySchemaVersion != nil {
+		if schema.IdentitySchema == nil || *req.IdentitySchemaVersion > uint64(schema.IdentitySchemaVersion) {
+			// No downgrading allowed
+			diags = diags.Append(tfdiags.Sourceless(
+				tfdiags.Error,
+				"Resource identity managed by newer provider version",
+				fmt.Sprintf("The current identity of %s was created by a newer provider version than is currently selected. Upgrade the %s provider to work with this identity.", dispAddr, rt.providerAddr.ForDisplay()),
+			))
+			return nil, diags.Append()
+		}
+		// Unlike for the main UpgradeResourceState, the Terraform plugin
+		// framework implementation of UpgradeResourceIdentity returns an error
+		// if it's asked merely to decode the identity JSON using its current
+		// schema, so we'll only ask it if the current version is lower and
+		// otherwise we'll just attempt to decode what we have with the current
+		// schema directly.
+		if *req.IdentitySchemaVersion < uint64(schema.IdentitySchemaVersion) {
+			// We need to upgrade the resource identity information too, then.
+			resp := rt.client.UpgradeResourceIdentity(ctx, providers.UpgradeResourceIdentityRequest{
+				TypeName: rt.typeName,
+
+				// TODO: The internal schema version representations are all using
+				// uint64 instead of int64, but unsigned integers aren't friendly
+				// to all protobuf target languages so in practice we use int64
+				// on the wire. In future we will change all of our internal
+				// representations to int64 too.
+				Version:         int64(*req.IdentitySchemaVersion),
+				RawIdentityJSON: req.IdentityJSON,
+			})
+			diags = diags.Append(resp.Diagnostics)
+			if resp.Diagnostics.HasErrors() {
+				log.Printf("[TRACE] upgradeResourceStateTransform: failed upgrading resource identity for %s", dispAddr)
+				return nil, diags
+			}
+			newIdentity = resp.UpgradedIdentity
+		} else {
+			var err error
+			ty := schema.IdentitySchema.ImpliedType()
+			newIdentity, err = ctyjson.Unmarshal(req.IdentityJSON, ty)
+			if err != nil {
+				// If we get here then it suggests that one of the following
+				// unexpected situations has occurred:
+				// - A newer version of the provider has an incompatible
+				//   identity schema but did not increase the schema version
+				//   to represent that.
+				// - Someone has tinkered with the latest state snapshot outside
+				//   of OpenTofu and made it not conform to the schema.
+				diags = diags.Append(tfdiags.Sourceless(
+					tfdiags.Error,
+					"Invalid resource identity data",
+					fmt.Sprintf(
+						"The prior state for %s has resource identity information that does not match the provider schema: %s.",
+						dispAddr, tfdiags.FormatError(err),
+					),
+				))
+				return nil, diags
+			}
+		}
+	}
+
+	return &ManagedResourceStateWithIdentity{
+		ValueWithPrivate: ValueWithPrivate{
+			Value:   upgradeResp.UpgradedState,
+			Private: req.Private, // Pass through
+		},
+		Identity: newIdentity,
 	}, diags
 }
 

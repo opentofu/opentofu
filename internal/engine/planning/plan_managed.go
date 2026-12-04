@@ -203,8 +203,8 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 			ret.StateDependencies.Add(instAddr.CurrentObject())
 		}
 
-		var prevValue *resources.ValueWithPrivate
-		prevValue, prevStateFull, moreDiags := processMoveOrUpgrade(
+		var prevStateFull *states.ResourceInstanceObjectFullSrc
+		prevState, prevStateFull, moreDiags = processMoveOrUpgrade(
 			ctx,
 			inst.Addr.CurrentObject(),
 			meta.Provider,
@@ -216,10 +216,8 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		if diags.HasErrors() {
 			return ret, diags
 		}
-		// TODO Identity passthrough
-		prevState = &resources.ManagedResourceStateWithIdentity{ValueWithPrivate: *prevValue}
 		ret.UpgradedState = prevStateFull
-		ret.UpgradedValue = prevValue.Value
+		ret.UpgradedValue = prevState.Value
 
 		if prevStateInfo.isImplicit() {
 			// due to a quirk in how moves are handled,
@@ -754,14 +752,12 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	}
 	ret.ProviderInst = providerInstAddr
 
-	var prevValue *resources.ValueWithPrivate
-	prevValue, ret.UpgradedState, moreDiags = processMoveOrUpgrade(ctx, addr, meta.Provider, resourceType, stateSrc, movedToAddress != nil)
+	var prevState *resources.ManagedResourceStateWithIdentity
+	prevState, ret.UpgradedState, moreDiags = processMoveOrUpgrade(ctx, addr, meta.Provider, resourceType, stateSrc, movedToAddress != nil)
 	diags = diags.Append(moreDiags)
 	if diags.HasErrors() {
 		return ret, diags
 	}
-	// TODO Identity passthrough
-	prevState := &resources.ManagedResourceStateWithIdentity{ValueWithPrivate: *prevValue}
 	ret.PlaceholderValue = prevState.Value
 	ret.UpgradedValue = prevState.Value
 
@@ -917,14 +913,16 @@ func processMoveOrUpgrade(
 	resourceType *resources.ManagedResourceType,
 	prevRoundState *states.ResourceInstanceObjectFullSrc,
 	isMove bool,
-) (*resources.ValueWithPrivate, *states.ResourceInstanceObjectFullSrc, tfdiags.Diagnostics) {
+) (*resources.ManagedResourceStateWithIdentity, *states.ResourceInstanceObjectFullSrc, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 	tracer := contextTracer(ctx)
 
-	var updatedState *resources.ValueWithPrivate
+	var updatedState *resources.ManagedResourceStateWithIdentity
+	var action string
 	isMoveToNewType := isMove && (resourceType.ResourceTypeName() != prevRoundState.ResourceType || !provider.Equals(prevRoundState.ProviderInstanceAddr.Config.Config.Provider))
 	if isMoveToNewType {
 		// Moved to a new resource type
+		action = "resource move"
 		moveCtx := ctx
 		if cb := tracer.StartManagedResourceInstanceObjectMove; cb != nil {
 			moveCtx = cb(ctx, addr)
@@ -932,11 +930,13 @@ func processMoveOrUpgrade(
 
 		var moreDiags tfdiags.Diagnostics
 		updatedState, moreDiags = resourceType.MoveState(moveCtx, &resources.ManagedResourceMoveStateRequest{
-			Provider:      prevRoundState.ProviderInstanceAddr.Config.Config.Provider,
-			ResourceType:  prevRoundState.ResourceType,
-			SchemaVersion: prevRoundState.SchemaVersion,
-			ValueJSON:     prevRoundState.Value.ValueJSON,
-			Private:       prevRoundState.Private,
+			Provider:              prevRoundState.ProviderInstanceAddr.Config.Config.Provider,
+			ResourceType:          prevRoundState.ResourceType,
+			SchemaVersion:         prevRoundState.SchemaVersion,
+			ValueJSON:             prevRoundState.Value.ValueJSON,
+			Private:               prevRoundState.Private,
+			IdentitySchemaVersion: prevRoundState.IdentitySchemaVersion,
+			IdentityJSON:          prevRoundState.Identity.ValueJSON,
 		}, addr)
 		diags = diags.Append(moreDiags)
 
@@ -950,6 +950,7 @@ func processMoveOrUpgrade(
 			cb(moveCtx, addr, updatedVal, diags)
 		}
 	} else {
+		action = "resource schema upgrade"
 		upgradeCtx := ctx
 		if cb := tracer.StartManagedResourceInstanceObjectUpgrade; cb != nil {
 			upgradeCtx = cb(ctx, addr)
@@ -957,9 +958,11 @@ func processMoveOrUpgrade(
 
 		var moreDiags tfdiags.Diagnostics
 		updatedState, moreDiags = resourceType.UpgradeState(upgradeCtx, &resources.ManagedResourceUpgradeStateRequest{
-			SchemaVersion: prevRoundState.SchemaVersion,
-			ValueJSON:     prevRoundState.Value.ValueJSON,
-			Private:       prevRoundState.Private,
+			SchemaVersion:         prevRoundState.SchemaVersion,
+			ValueJSON:             prevRoundState.Value.ValueJSON,
+			Private:               prevRoundState.Private,
+			IdentitySchemaVersion: prevRoundState.IdentitySchemaVersion,
+			IdentityJSON:          prevRoundState.Identity.ValueJSON,
 		}, addr)
 		diags = diags.Append(moreDiags)
 
@@ -977,15 +980,7 @@ func processMoveOrUpgrade(
 		return updatedState, prevRoundState, diags
 	}
 
-	encodedValue, moreDiags := resourceType.EncodeValue(ctx, updatedState.Value, addr)
-	diags = diags.Append(moreDiags)
-	if diags.HasErrors() {
-		return updatedState, prevRoundState, diags
-	}
-
-	prevRoundState.Private = updatedState.Private
-	prevRoundState.Value.ValueJSON = encodedValue.ValueJSON
-	prevRoundState.SchemaVersion = encodedValue.SchemaVersion
+	diags = diags.Append(encodeManagedResourceStateWithIdentity(ctx, addr, resourceType, updatedState, prevRoundState, action))
 
 	return updatedState, prevRoundState, diags
 }
@@ -1017,24 +1012,16 @@ func processImport(
 		cb(importCtx, addr)
 	}
 
-	encodedValue, moreDiags := resourceType.EncodeValue(ctx, importState.Value, addr)
-	diags = diags.Append(moreDiags)
-	if diags.HasErrors() {
-		return nil, nil, diags
-	}
-
 	// Fake updatedState for refresh
+	// TODO sensitive handling
 	importStateFull := &states.ResourceInstanceObjectFullSrc{
-		Value: states.ValueJSONWithMetadata{
-			ValueJSON:      encodedValue.ValueJSON,
-			SensitivePaths: nil, // TODO sensitive handling
-		},
 		Private: importState.Private,
 		Status:  states.ObjectReady,
 		//TODO ProviderInstanceAddr: providerInst,
 		ResourceType: addr.InstanceAddr.Resource.Resource.Type,
-		//TODO SchemaVersion:        uint64(schema.Version),
 	}
+
+	diags = diags.Append(encodeManagedResourceStateWithIdentity(ctx, addr, resourceType, importState, importStateFull, "resource import"))
 
 	return importState, importStateFull, diags
 }
@@ -1085,18 +1072,63 @@ func processRefresh(
 		return prevState, nil, diags
 	}
 
-	encodedValue, moreDiags := resourceType.EncodeValue(ctx, prevState.Value, addr)
-	diags = diags.Append(moreDiags)
-	if diags.HasErrors() {
-		return prevState, prevStateFull, diags
-	}
-
-	// TODO Identity
-	prevStateFull.Private = prevState.Private
-	prevStateFull.Value.ValueJSON = encodedValue.ValueJSON
-	prevStateFull.SchemaVersion = encodedValue.SchemaVersion
+	diags = diags.Append(encodeManagedResourceStateWithIdentity(ctx, addr, resourceType, prevState, prevStateFull, "resource refresh"))
 
 	return prevState, prevStateFull, diags
+}
+
+func encodeManagedResourceStateWithIdentity(
+	ctx context.Context,
+	addr addrs.AbsResourceInstanceObject,
+	resourceType *resources.ManagedResourceType,
+	newState *resources.ManagedResourceStateWithIdentity,
+	targetSrc *states.ResourceInstanceObjectFullSrc,
+	action string,
+) tfdiags.Diagnostics {
+	var diags tfdiags.Diagnostics
+	schema, moreDiags := resourceType.LoadSchema(ctx)
+	diags = diags.Append(moreDiags)
+	if diags.HasErrors() {
+		return diags
+	}
+
+	// TODO this probably interacts poorly with sensitive handling as newState is typically not marked
+	encodedVal, err := states.EncodeValueJSONWithMetadata(newState.Value, schema.ImpliedType())
+	if err != nil {
+		diags = diags.Append(tfdiags.Sourceless(
+			tfdiags.Error,
+			"Failed to encode resource state",
+			fmt.Sprintf("Failed to encode state for %s after %s: %s.", addr, action, tfdiags.FormatError(err)),
+		))
+		return diags
+	}
+	targetSrc.SchemaVersion = uint64(schema.Version)
+	targetSrc.Value = encodedVal
+	targetSrc.Private = newState.Private
+
+	if newState.Identity != cty.NilVal && !newState.Identity.IsNull() {
+		if schema.IdentitySchema == nil {
+			diags = diags.Append(tfdiags.Sourceless(
+				tfdiags.Error,
+				"Unexpected Resource Identity",
+				fmt.Sprintf("Resource %s has identity after %s, but is missing from the provider schema", addr, action),
+			))
+			return diags
+		}
+		encodedIdentity, err := states.EncodeValueJSONWithMetadata(newState.Identity, schema.ImpliedIdentityType())
+		if err != nil {
+			diags = diags.Append(tfdiags.Sourceless(
+				tfdiags.Error,
+				"Failed to encode resource state",
+				fmt.Sprintf("Failed to encode identity for %s after %s: %s.", addr, action, tfdiags.FormatError(err)),
+			))
+			return diags
+		}
+		targetSrc.IdentitySchemaVersion = new(uint64(schema.IdentitySchemaVersion))
+		targetSrc.Identity = encodedIdentity
+	}
+
+	return diags
 }
 
 // Handle "prevent_destroy" arguments once the changes have been built,
