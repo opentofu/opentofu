@@ -20,7 +20,6 @@ import (
 	"github.com/zclconf/go-cty/cty/function"
 
 	"github.com/opentofu/opentofu/internal/experiments"
-	"github.com/opentofu/opentofu/internal/lang/funcs"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 )
 
@@ -1542,8 +1541,6 @@ func TestFilesystemFuncsConstrainedToRoot(t *testing.T) {
 		WantError  string
 	}
 	type FunctionTests struct {
-		MakeFunction func(t *testing.T, baseDir string, root *os.Root) function.Function
-
 		Inside         FunctionTest
 		InsideSymlink  FunctionTest
 		Outside        FunctionTest
@@ -1566,9 +1563,6 @@ func TestFilesystemFuncsConstrainedToRoot(t *testing.T) {
 
 	tests := map[string]FunctionTests{
 		"file": FunctionTests{
-			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
-				return funcs.MakeFileFunc(baseDir, root, false)
-			},
 			Inside: FunctionTest{
 				Run: func(t *testing.T, fileFunc CallFunc) (cty.Value, error) {
 					return fileFunc(cty.StringVal(allowedFile))
@@ -1595,9 +1589,6 @@ func TestFilesystemFuncsConstrainedToRoot(t *testing.T) {
 			},
 		},
 		"filebase64": FunctionTests{
-			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
-				return funcs.MakeFileFunc(baseDir, root, true)
-			},
 			Inside: FunctionTest{
 				Run: func(t *testing.T, filebase64Func CallFunc) (cty.Value, error) {
 					return filebase64Func(cty.StringVal(allowedFile))
@@ -1624,9 +1615,6 @@ func TestFilesystemFuncsConstrainedToRoot(t *testing.T) {
 			},
 		},
 		"fileexists": FunctionTests{
-			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
-				return funcs.MakeFileExistsFunc(baseDir, root)
-			},
 			Inside: FunctionTest{
 				Run: func(t *testing.T, fileexistsFunc CallFunc) (cty.Value, error) {
 					return fileexistsFunc(cty.StringVal(allowedFile))
@@ -1653,9 +1641,6 @@ func TestFilesystemFuncsConstrainedToRoot(t *testing.T) {
 			},
 		},
 		"fileset": FunctionTests{
-			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
-				return funcs.MakeFileSetFunc(baseDir, root)
-			},
 			Inside: FunctionTest{
 				Run: func(t *testing.T, filesetFunc CallFunc) (cty.Value, error) {
 					return filesetFunc(cty.StringVal(allowedPrefix), cty.StringVal("*.txt"))
@@ -1679,9 +1664,6 @@ func TestFilesystemFuncsConstrainedToRoot(t *testing.T) {
 			// in the test context to test through anyway.
 		},
 		"filebase64sha256": FunctionTests{
-			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
-				return funcs.MakeFileBase64Sha256Func(baseDir, root)
-			},
 			Inside: FunctionTest{
 				Run: func(t *testing.T, filebase64sha256Func CallFunc) (cty.Value, error) {
 					return filebase64sha256Func(cty.StringVal(allowedFile))
@@ -1708,9 +1690,6 @@ func TestFilesystemFuncsConstrainedToRoot(t *testing.T) {
 			},
 		},
 		"filebase64sha512": FunctionTests{
-			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
-				return funcs.MakeFileBase64Sha512Func(baseDir, root)
-			},
 			Inside: FunctionTest{
 				Run: func(t *testing.T, filebase64sha512Func CallFunc) (cty.Value, error) {
 					return filebase64sha512Func(cty.StringVal(allowedFile))
@@ -1737,9 +1716,6 @@ func TestFilesystemFuncsConstrainedToRoot(t *testing.T) {
 			},
 		},
 		"filemd5": FunctionTests{
-			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
-				return funcs.MakeFileMd5Func(baseDir, root)
-			},
 			Inside: FunctionTest{
 				Run: func(t *testing.T, filemd5Func CallFunc) (cty.Value, error) {
 					return filemd5Func(cty.StringVal(allowedFile))
@@ -1766,9 +1742,6 @@ func TestFilesystemFuncsConstrainedToRoot(t *testing.T) {
 			},
 		},
 		"filesha1": FunctionTests{
-			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
-				return funcs.MakeFileSha1Func(baseDir, root)
-			},
 			Inside: FunctionTest{
 				Run: func(t *testing.T, filesha1Func CallFunc) (cty.Value, error) {
 					return filesha1Func(cty.StringVal(allowedFile))
@@ -1795,9 +1768,6 @@ func TestFilesystemFuncsConstrainedToRoot(t *testing.T) {
 			},
 		},
 		"filesha256": FunctionTests{
-			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
-				return funcs.MakeFileSha256Func(baseDir, root)
-			},
 			Inside: FunctionTest{
 				Run: func(t *testing.T, filesha256Func CallFunc) (cty.Value, error) {
 					return filesha256Func(cty.StringVal(allowedFile))
@@ -1824,9 +1794,6 @@ func TestFilesystemFuncsConstrainedToRoot(t *testing.T) {
 			},
 		},
 		"filesha512": FunctionTests{
-			MakeFunction: func(t *testing.T, baseDir string, root *os.Root) function.Function {
-				return funcs.MakeFileSha512Func(baseDir, root)
-			},
 			Inside: FunctionTest{
 				Run: func(t *testing.T, filesha512Func CallFunc) (cty.Value, error) {
 					return filesha512Func(cty.StringVal(allowedFile))
@@ -1900,9 +1867,18 @@ func TestFilesystemFuncsConstrainedToRoot(t *testing.T) {
 	}
 	defer root.Close() // otherwise "root" can block deleting the temporary directory after the test completes
 
+	scope := &Scope{
+		BaseDir:        allowedPrefix,
+		FilesystemRoot: root,
+	}
+	funcs := scope.Functions()
+
 	for funcName, funcTests := range tests {
 		t.Run(funcName, func(t *testing.T) {
-			fn := funcTests.MakeFunction(t, allowedPrefix, root)
+			fn, ok := funcs[funcName]
+			if !ok {
+				t.Fatalf("no function named %q in scope", funcName)
+			}
 			runFunctionTest(t, fn, "inside", &funcTests.Inside, true)
 			runFunctionTest(t, fn, "outside", &funcTests.Outside, true)
 			runFunctionTest(t, fn, "inside through symlink", &funcTests.InsideSymlink, symlinkEnabled)
