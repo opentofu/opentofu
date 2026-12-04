@@ -30,6 +30,7 @@ ENHANCEMENTS:
 - `override_data`/`override_resource` blocks may override non-computed fields in tofu test. ([#4777](https://github.com/opentofu/opentofu/pull/4777))
 - `tofu version` now includes the list of modules and their versions. ([#3270](https://github.com/opentofu/opentofu/issues/3270))
 - Large multiline string diffing in the UI is now much more efficient. ([#4906](https://github.com/opentofu/opentofu/pull/4906))
+- `tofu test` now can run against configurations containing `import` blocks and allows usage of `override_resource` to control what values are generated for the targeted resource ([#4872](https://github.com/opentofu/opentofu/pull/4872))
 
 BUG FIXES:
 
