@@ -15,8 +15,6 @@ import (
 	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/states"
 	"github.com/opentofu/opentofu/internal/tfdiags"
-
-	"github.com/opentofu/opentofu/internal/lang/marks"
 )
 
 // Read encapsulates the logic for reading data for a data resource instance.
@@ -118,24 +116,12 @@ func (dt *DataResourceType) Read(ctx context.Context, req *DataResourceReadReque
 	}
 
 	out = &DataResourceReadResponse{
-		Result:         newVal,
-		ResultUnmarked: newVal,
-
+		Result: newVal,
 		Status: states.ObjectReady,
 	}
 
 	if len(pvm) > 0 {
 		out.Result = newVal.MarkWithPaths(pvm)
-	}
-
-	out.SensitivePaths = make([]cty.Path, 0, len(pvm))
-	for _, p := range pvm {
-		for mark := range p.Marks {
-			if mark != marks.Sensitive {
-				continue
-			}
-			out.SensitivePaths = append(out.SensitivePaths, p.Path)
-		}
 	}
 
 	return out, diags
@@ -161,13 +147,6 @@ type DataResourceReadResponse struct {
 	// Result represents the value returned by the provider, or a placeholder
 	// result if DelayUntilApply is set. Marks are applied before setting this result.
 	Result cty.Value
-
-	// ResultUnmarked represents the raw value returned by the provider, or a placeholder
-	// result if DelayUntilApply is set.
-	ResultUnmarked cty.Value
-
-	// SensitivePaths is an array of paths to mark as sensitive when decoding.
-	SensitivePaths []cty.Path
 
 	// Status represents the "readiness" of the object as of the last time it was updated.
 	Status states.ObjectStatus

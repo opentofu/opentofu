@@ -207,6 +207,12 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 		return ret, diags
 	}
 
+	schema, moreDiags := resourceType.LoadSchema(ctx)
+	diags = diags.Append(moreDiags)
+	if diags.HasErrors() {
+		return ret, diags
+	}
+
 	validateDiags := resourceType.ValidateConfig(ctx, inst.ConfigVal)
 	// FIXME Needs that InConfigBody thing, see (*DataResourceType).Read
 	// for more details, that's gotta be fixed too.
@@ -243,23 +249,26 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 		cb(readCtx, inst.Addr, resultVal, diags.Err())
 	}
 
-	encodedVal, encodeDiags := resourceType.EncodeValue(ctx, resp.ResultUnmarked, inst.Addr.CurrentObject())
-	diags = diags.Append(encodeDiags)
 	if diags.HasErrors() {
 		return ret, diags
 	}
 
-	// no errors means encodedVal is non-nil!
+	encodedVal, err := states.EncodeValueJSONWithMetadata(resp.Result, schema.Block.ImpliedType())
+	if err != nil {
+		diags = diags.Append(tfdiags.Sourceless(
+			tfdiags.Error,
+			"Failed to encode resource state",
+			fmt.Sprintf("Failed to encode state for %s after data resource read: %s.", inst.Addr, tfdiags.FormatError(err)),
+		))
+		return ret, diags
+	}
 
 	dataResourceState := &states.ResourceInstanceObjectFullSrc{
-		Value: states.ValueJSONWithMetadata{
-			ValueJSON:      encodedVal.ValueJSON,
-			SensitivePaths: resp.SensitivePaths,
-		},
+		Value:                encodedVal,
 		Status:               resp.Status,
 		ProviderInstanceAddr: providerInstAddr,
 		ResourceType:         meta.ResourceType,
-		SchemaVersion:        encodedVal.SchemaVersion,
+		SchemaVersion:        uint64(schema.Version),
 		// TODO: Populate these Dependencies based on the dependencies in the state
 		// See plan_managed.go for a similar problem
 		// Dependencies:         resp.Dependencies,

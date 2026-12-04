@@ -48,20 +48,34 @@ type ResourceInstanceObjectFull = ResourceInstanceObjectRepr[cty.Value]
 // appropriate provider to transform this into [ResourceInstanceObjectFull].
 type ResourceInstanceObjectFullSrc = ResourceInstanceObjectRepr[ValueJSONWithMetadata]
 
-func DecodeResourceInstanceObjectFull(src *ResourceInstanceObjectFullSrc, ty cty.Type) (*ResourceInstanceObjectFull, error) {
+func DecodeResourceInstanceObjectFull(src *ResourceInstanceObjectFullSrc, ty, iTy cty.Type) (*ResourceInstanceObjectFull, error) {
 	v, err := src.Value.Decode(ty)
 	if err != nil {
 		return nil, err
 	}
-	return mapResourceInstanceObjectReprValue(src, v), nil
+	i := cty.NilVal
+	if len(src.Identity.ValueJSON) != 0 {
+		i, err = src.Identity.Decode(iTy)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return mapResourceInstanceObjectReprValue(src, v, i), nil
 }
 
-func EncodeResourceInstanceObjectFull(obj *ResourceInstanceObjectFull, ty cty.Type) (*ResourceInstanceObjectFullSrc, error) {
+func EncodeResourceInstanceObjectFull(obj *ResourceInstanceObjectFull, ty, iTy cty.Type) (*ResourceInstanceObjectFullSrc, error) {
 	vSrc, err := EncodeValueJSONWithMetadata(obj.Value, ty)
 	if err != nil {
 		return nil, err
 	}
-	return mapResourceInstanceObjectReprValue(obj, vSrc), nil
+	var iSrc ValueJSONWithMetadata
+	if obj.Identity != cty.NilVal && !obj.Identity.IsNull() {
+		iSrc, err = EncodeValueJSONWithMetadata(obj.Identity, iTy)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return mapResourceInstanceObjectReprValue(obj, vSrc, iSrc), nil
 }
 
 // ResourceInstanceObjectFull returns a snapshot of the instance object of
@@ -138,6 +152,10 @@ func (s *SyncState) ResourceInstanceObjectFull(addr addrs.AbsResourceInstanceObj
 		Dependencies:         slices.Clone(srcObj.DependsOn),
 		SkipDestroy:          srcObj.SkipDestroy,
 		CreateBeforeDestroy:  srcObj.CreateBeforeDestroy,
+		Identity: ValueJSONWithMetadata{
+			ValueJSON: slices.Clone(srcObj.IdentityJSON),
+		},
+		IdentitySchemaVersion: srcObj.IdentitySchemaVersion,
 	}
 }
 
@@ -180,14 +198,16 @@ func (s *SyncState) SetResourceInstanceObjectFull(addr addrs.AbsResourceInstance
 
 	providerConfigAddr, providerInstanceKey := lossyProviderConfigAddrFromProviderInstanceAddr(obj.ProviderInstanceAddr)
 	smallerObj := &ResourceInstanceObjectSrc{
-		AttrsJSON:           obj.Value.ValueJSON,
-		SchemaVersion:       obj.SchemaVersion,
-		Status:              obj.Status,
-		Private:             obj.Private,
-		Dependencies:        obj.ConfigDependencies,
-		DependsOn:           obj.Dependencies,
-		CreateBeforeDestroy: obj.CreateBeforeDestroy,
-		SkipDestroy:         obj.SkipDestroy,
+		AttrsJSON:             obj.Value.ValueJSON,
+		SchemaVersion:         obj.SchemaVersion,
+		Status:                obj.Status,
+		Private:               obj.Private,
+		Dependencies:          obj.ConfigDependencies,
+		DependsOn:             obj.Dependencies,
+		CreateBeforeDestroy:   obj.CreateBeforeDestroy,
+		SkipDestroy:           obj.SkipDestroy,
+		IdentityJSON:          obj.Identity.ValueJSON,
+		IdentitySchemaVersion: obj.IdentitySchemaVersion,
 	}
 	if len(obj.Value.SensitivePaths) != 0 {
 		smallerObj.AttrSensitivePaths = make([]cty.PathValueMarks, len(obj.Value.SensitivePaths))
@@ -288,6 +308,10 @@ type ResourceInstanceObjectRepr[V ValueOrJSONEquivalent] struct {
 	// reported by the corresponding provider.
 	SchemaVersion uint64
 
+	// Identity is the resource identity for this instance
+	Identity              V
+	IdentitySchemaVersion *uint64
+
 	// ConfigDependencies is a set of absolute address to other resources this
 	// instance depended on when it was applied. This is used to construct
 	// the dependency relationships for an object whose configuration is no
@@ -364,17 +388,19 @@ func (r ResourceInstanceObjectRepr[V]) TargetDependencies() iter.Seq[addrs.Targe
 	}
 }
 
-func mapResourceInstanceObjectReprValue[V1, V2 ValueOrJSONEquivalent](input *ResourceInstanceObjectRepr[V1], newValue V2) *ResourceInstanceObjectRepr[V2] {
+func mapResourceInstanceObjectReprValue[V1, V2 ValueOrJSONEquivalent](input *ResourceInstanceObjectRepr[V1], newValue V2, newIdentity V2) *ResourceInstanceObjectRepr[V2] {
 	return &ResourceInstanceObjectRepr[V2]{
-		Value:                newValue,
-		Private:              input.Private,
-		Status:               input.Status,
-		ProviderInstanceAddr: input.ProviderInstanceAddr,
-		ResourceType:         input.ResourceType,
-		SchemaVersion:        input.SchemaVersion,
-		ConfigDependencies:   input.ConfigDependencies,
-		Dependencies:         input.Dependencies,
-		CreateBeforeDestroy:  input.CreateBeforeDestroy,
+		Value:                 newValue,
+		Private:               input.Private,
+		Status:                input.Status,
+		ProviderInstanceAddr:  input.ProviderInstanceAddr,
+		ResourceType:          input.ResourceType,
+		SchemaVersion:         input.SchemaVersion,
+		ConfigDependencies:    input.ConfigDependencies,
+		Dependencies:          input.Dependencies,
+		CreateBeforeDestroy:   input.CreateBeforeDestroy,
+		Identity:              newIdentity,
+		IdentitySchemaVersion: input.IdentitySchemaVersion,
 	}
 }
 
