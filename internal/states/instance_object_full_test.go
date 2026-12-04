@@ -57,6 +57,7 @@ func TestSyncStateResourceInstanceObjectFull(t *testing.T) {
 		"a": cty.Number,
 		"b": cty.Number,
 	})
+	idTy := cty.String
 
 	s := NewState()
 	s.RootModule().SetResourceInstanceCurrent(instAddrRel, &ResourceInstanceObjectSrc{
@@ -71,6 +72,8 @@ func TestSyncStateResourceInstanceObjectFull(t *testing.T) {
 		Dependencies: []addrs.ConfigResource{
 			depAddr,
 		},
+		IdentityJSON:          []byte(`"ID"`),
+		IdentitySchemaVersion: new(uint64(8)),
 	}, legacyProviderConfigAddr, addrs.NoKey)
 	s.RootModule().SetResourceInstanceDeposed(instAddrRel, deposedKey, &ResourceInstanceObjectSrc{
 		Status:    ObjectReady,
@@ -81,7 +84,7 @@ func TestSyncStateResourceInstanceObjectFull(t *testing.T) {
 
 	t.Run("current object", func(t *testing.T) {
 		gotObjSrc := ss.ResourceInstanceObjectFull(instAddrAbs.CurrentObject())
-		gotObj, err := DecodeResourceInstanceObjectFull(gotObjSrc, objTy)
+		gotObj, err := DecodeResourceInstanceObjectFull(gotObjSrc, objTy, idTy)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -99,6 +102,8 @@ func TestSyncStateResourceInstanceObjectFull(t *testing.T) {
 			ConfigDependencies: []addrs.ConfigResource{
 				depAddr,
 			},
+			IdentitySchemaVersion: new(uint64(8)),
+			Identity:              cty.StringVal("ID"),
 		}
 		if diff := cmp.Diff(wantObj, gotObj, ctydebug.CmpOptions); diff != "" {
 			t.Error("wrong result\n" + diff)
@@ -106,7 +111,7 @@ func TestSyncStateResourceInstanceObjectFull(t *testing.T) {
 	})
 	t.Run("deposed object", func(t *testing.T) {
 		gotObjSrc := ss.ResourceInstanceObjectFull(instAddrAbs.Object(deposedKey))
-		gotObj, err := DecodeResourceInstanceObjectFull(gotObjSrc, objTy)
+		gotObj, err := DecodeResourceInstanceObjectFull(gotObjSrc, objTy, idTy)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -156,6 +161,7 @@ func TestSyncStateSetResourceInstanceObjectFull(t *testing.T) {
 		"a": cty.Number,
 		"b": cty.Number,
 	})
+	idTy := cty.String
 
 	currentObj := &ResourceInstanceObjectFull{
 		Status: ObjectReady,
@@ -171,6 +177,8 @@ func TestSyncStateSetResourceInstanceObjectFull(t *testing.T) {
 		ConfigDependencies: []addrs.ConfigResource{
 			depAddr,
 		},
+		IdentitySchemaVersion: new(uint64(8)),
+		Identity:              cty.StringVal("ID"),
 	}
 	deposedObj := &ResourceInstanceObjectFull{
 		Status: ObjectReady,
@@ -181,11 +189,11 @@ func TestSyncStateSetResourceInstanceObjectFull(t *testing.T) {
 		ProviderInstanceAddr: providerInstAddr,
 		ResourceType:         "foo",
 	}
-	currentObjSrc, err := EncodeResourceInstanceObjectFull(currentObj, objTy)
+	currentObjSrc, err := EncodeResourceInstanceObjectFull(currentObj, objTy, idTy)
 	if err != nil {
 		t.Fatalf("unexpected error: %s", err)
 	}
-	deposedObjSrc, err := EncodeResourceInstanceObjectFull(deposedObj, objTy)
+	deposedObjSrc, err := EncodeResourceInstanceObjectFull(deposedObj, objTy, idTy)
 	if err != nil {
 		t.Fatalf("unexpected error: %s", err)
 	}
@@ -216,6 +224,8 @@ func TestSyncStateSetResourceInstanceObjectFull(t *testing.T) {
 									Dependencies: []addrs.ConfigResource{
 										depAddr,
 									},
+									IdentityJSON:          []byte(`"ID"`),
+									IdentitySchemaVersion: new(uint64(8)),
 								},
 								Deposed: map[DeposedKey]*ResourceInstanceObjectSrc{
 									deposedKey: {

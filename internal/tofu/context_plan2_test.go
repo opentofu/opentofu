@@ -2210,7 +2210,7 @@ func TestContext2Plan_movedResourceToDifferentTypeWithTargetIdentity(t *testing.
 		t.Error("MoveResourceState was not called")
 	}
 
-	riState := plan.PlannedState.ResourceInstance(mustResourceInstanceAddr(`test_new.a`))
+	riState := plan.PriorState.ResourceInstance(mustResourceInstanceAddr(`test_new.a`))
 	if riState == nil {
 		t.Fatal("no planned new state for test_new.a")
 	}
@@ -2337,7 +2337,7 @@ func TestContext2Plan_movedResourceToDifferentTypeWithSourceAndTargetIdentity(t 
 		t.Error("MoveResourceState was not called")
 	}
 
-	riState := plan.PlannedState.ResourceInstance(mustResourceInstanceAddr(`test_new.a`))
+	riState := plan.PriorState.ResourceInstance(mustResourceInstanceAddr(`test_new.a`))
 	if riState == nil {
 		t.Fatal("no planned new state for test_new.a")
 	}
