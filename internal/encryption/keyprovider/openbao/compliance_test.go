@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 
 	openbao "github.com/openbao/openbao/api/v2"
@@ -416,7 +417,7 @@ func prepareClientMockForKeyProviderTest(t *testing.T, testKeyName string) mockC
 			s := &openbao.Secret{
 				Data: map[string]any{
 					"plaintext":  base64.StdEncoding.EncodeToString(plaintext),
-					"ciphertext": string(append([]byte(testKeyName), plaintext...)),
+					"ciphertext": "vault:v1:" + string(append([]byte(testKeyName), plaintext...)),
 				},
 			}
 
@@ -427,6 +428,7 @@ func prepareClientMockForKeyProviderTest(t *testing.T, testKeyName string) mockC
 			if !ok {
 				t.Fatalf("Invalid ciphertext in data supplied to mock: not an string")
 			}
+			ciphertext = strings.SplitN(ciphertext, ":", 3)[2]
 
 			plaintext := []byte(ciphertext[len(testKeyName):])
 

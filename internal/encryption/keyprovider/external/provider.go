@@ -22,20 +22,20 @@ type keyProvider struct {
 	command []string
 }
 
-func (k keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, keyprovider.KeyMeta, error) {
+func (k keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, keyprovider.KeyMeta, bool, error) {
 	if rawMeta == nil {
-		return keyprovider.Output{}, nil, &keyprovider.ErrInvalidMetadata{Message: "bug: no metadata struct provided"}
+		return keyprovider.Output{}, nil, false, &keyprovider.ErrInvalidMetadata{Message: "bug: no metadata struct provided"}
 	}
 	inMeta, ok := rawMeta.(*MetadataV1)
 	if !ok {
-		return keyprovider.Output{}, nil, &keyprovider.ErrInvalidMetadata{
+		return keyprovider.Output{}, nil, false, &keyprovider.ErrInvalidMetadata{
 			Message: fmt.Sprintf("bug: incorrect metadata type of %T provided", rawMeta),
 		}
 	}
 
 	input, err := inMeta.Encode()
 	if err != nil {
-		return keyprovider.Output{}, nil, &keyprovider.ErrInvalidMetadata{
+		return keyprovider.Output{}, nil, false, &keyprovider.ErrInvalidMetadata{
 			Message: fmt.Sprintf("bug: cannot JSON-marshal metadata (%v)", err),
 		}
 	}
@@ -60,7 +60,7 @@ func (k keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, k
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
 		if handler.err != nil {
-			return keyprovider.Output{}, nil, &keyprovider.ErrKeyProviderFailure{
+			return keyprovider.Output{}, nil, false, &keyprovider.ErrKeyProviderFailure{
 				Message: "external key provider protocol failure",
 				Cause:   err,
 			}
@@ -69,12 +69,12 @@ func (k keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, k
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			if exitErr.ExitCode() != 0 {
-				return keyprovider.Output{}, nil, &keyprovider.ErrKeyProviderFailure{
+				return keyprovider.Output{}, nil, false, &keyprovider.ErrKeyProviderFailure{
 					Message: fmt.Sprintf("the external command exited with a non-zero exit code (%v)\n\nStderr:\n-------\n%s", err, stderr),
 				}
 			}
 		}
-		return keyprovider.Output{}, nil, &keyprovider.ErrKeyProviderFailure{
+		return keyprovider.Output{}, nil, false, &keyprovider.ErrKeyProviderFailure{
 			Message: fmt.Sprintf("the external command exited with an error (%v)\n\nStderr:\n-------\n%s", err, stderr),
 		}
 	}
@@ -83,12 +83,12 @@ func (k keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, k
 	decoder := json.NewDecoder(bytes.NewReader(handler.output))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&result); err != nil {
-		return keyprovider.Output{}, nil, &keyprovider.ErrKeyProviderFailure{
+		return keyprovider.Output{}, nil, false, &keyprovider.ErrKeyProviderFailure{
 			Message: fmt.Sprintf("the external command returned an invalid JSON response (%v)\n\nStderr:\n-------\n%s", err, stderr),
 		}
 	}
 
-	return result.Keys, &result.Meta, nil
+	return result.Keys, &result.Meta, result.NeedsMigration, nil
 }
 
 type ioHandler struct {

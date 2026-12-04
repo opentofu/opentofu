@@ -34,13 +34,14 @@ type keyProvider struct {
 	ctx context.Context
 }
 
-func (p keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, keyprovider.KeyMeta, error) {
+func (p keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, keyprovider.KeyMeta, bool, error) {
+	needsMigration := false
 	if rawMeta == nil {
-		return keyprovider.Output{}, nil, &keyprovider.ErrInvalidMetadata{Message: "bug: no metadata struct provided"}
+		return keyprovider.Output{}, nil, needsMigration, &keyprovider.ErrInvalidMetadata{Message: "bug: no metadata struct provided"}
 	}
 	inMeta, ok := rawMeta.(*keyMeta)
 	if !ok {
-		return keyprovider.Output{}, nil, &keyprovider.ErrInvalidMetadata{Message: "bug: metadata struct is not of the correct type"}
+		return keyprovider.Output{}, nil, needsMigration, &keyprovider.ErrInvalidMetadata{Message: "bug: metadata struct is not of the correct type"}
 	}
 
 	outMeta := &keyMeta{}
@@ -56,7 +57,7 @@ func (p keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, k
 	})
 
 	if err != nil {
-		return out, outMeta, &keyprovider.ErrKeyProviderFailure{
+		return out, outMeta, needsMigration, &keyprovider.ErrKeyProviderFailure{
 			Message: "failed to generate key",
 			Cause:   err,
 		}
@@ -79,12 +80,16 @@ func (p keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, k
 		})
 
 		if decryptErr != nil {
-			return out, outMeta, &keyprovider.ErrKeyProviderFailure{Cause: decryptErr}
+			return out, outMeta, needsMigration, &keyprovider.ErrKeyProviderFailure{Cause: decryptErr}
 		}
 
 		// Set decryption key on the output
 		out.DecryptionKey = decryptedKeyData.Plaintext
+		// Determine if migration is needed
+		needsMigration = generatedKeyData.KeyMaterialId == nil ||
+			decryptedKeyData.KeyMaterialId == nil ||
+			*generatedKeyData.KeyMaterialId != *decryptedKeyData.KeyMaterialId
 	}
 
-	return out, outMeta, nil
+	return out, outMeta, needsMigration, nil
 }

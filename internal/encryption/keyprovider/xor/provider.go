@@ -16,12 +16,12 @@ type xorKeyProvider struct {
 	key keyprovider.Output
 }
 
-func (p xorKeyProvider) Provide(meta keyprovider.KeyMeta) (keyprovider.Output, keyprovider.KeyMeta, error) {
+func (p xorKeyProvider) Provide(meta keyprovider.KeyMeta) (keyprovider.Output, keyprovider.KeyMeta, bool, error) {
 	if meta != nil {
-		return keyprovider.Output{}, nil, &keyprovider.ErrInvalidMetadata{
+		return keyprovider.Output{}, nil, false, &keyprovider.ErrInvalidMetadata{
 			Message: fmt.Sprintf("bug: metadata provider despite none being required: %T", meta),
 		}
 	}
 
-	return p.key, nil, nil
+	return p.key, nil, false, nil
 }
