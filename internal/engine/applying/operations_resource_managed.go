@@ -514,6 +514,11 @@ func (ops *execOperations) ManagedApply(
 			// populate CreateBeforeDestroy here.
 		}
 
+		if resp.NewIdentity != cty.NilVal && !resp.NewIdentity.IsNull() {
+			state.Identity = resp.NewIdentity
+			state.IdentitySchemaVersion = new(uint64(schema.IdentitySchemaVersion))
+		}
+
 		// Legacy: This translates abs resource instances to config resources
 		configDeps := addrs.MakeSet[addrs.ConfigResource]()
 		for inst := range plan.RequiredResourceInstances.All() {
@@ -524,7 +529,7 @@ func (ops *execOperations) ManagedApply(
 		// Modern: Precise dependencies
 		state.Dependencies = slices.Collect(plan.RequiredResourceInstances.All())
 
-		stateSrc, err := states.EncodeResourceInstanceObjectFull(state, schema.Block.ImpliedType())
+		stateSrc, err := states.EncodeResourceInstanceObjectFull(state, schema.ImpliedType(), schema.ImpliedIdentityType())
 		if err != nil {
 			// This is a worst-case scenario where we've successfully changed
 			// something but we can't represent what changed in the state for some

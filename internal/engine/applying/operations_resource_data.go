@@ -144,7 +144,7 @@ func (ops *execOperations) DataRead(
 			Dependencies:  slices.Collect(desired.RequiredResourceInstances.All()),
 		}
 
-		stateSrc, err := states.EncodeResourceInstanceObjectFull(state, schema.Block.ImpliedType())
+		stateSrc, err := states.EncodeResourceInstanceObjectFull(state, schema.ImpliedType(), schema.ImpliedIdentityType())
 		if err != nil {
 			// TODO maybe a more elegant error handling
 			// like, with tfdiags.FormatError(err)
