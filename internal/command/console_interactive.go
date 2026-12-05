@@ -3,6 +3,11 @@
 // Copyright (c) 2023 HashiCorp, Inc.
 // SPDX-License-Identifier: MPL-2.0
 
+//go:build !wasip1
+
+// Excluded on wasip1: github.com/chzyer/readline needs real terminal
+// syscalls, which wasip1 doesn't have.
+
 package command
 
 import (

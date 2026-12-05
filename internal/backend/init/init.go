@@ -15,21 +15,14 @@ import (
 
 	"github.com/opentofu/opentofu/internal/backend"
 	backendLocal "github.com/opentofu/opentofu/internal/backend/local"
-	backendRemote "github.com/opentofu/opentofu/internal/backend/remote"
-	backendAzure "github.com/opentofu/opentofu/internal/backend/remote-state/azure"
-	backendConsul "github.com/opentofu/opentofu/internal/backend/remote-state/consul"
-	backendCos "github.com/opentofu/opentofu/internal/backend/remote-state/cos"
-	backendGCS "github.com/opentofu/opentofu/internal/backend/remote-state/gcs"
-	backendHTTP "github.com/opentofu/opentofu/internal/backend/remote-state/http"
 	backendInmem "github.com/opentofu/opentofu/internal/backend/remote-state/inmem"
-	backendKubernetes "github.com/opentofu/opentofu/internal/backend/remote-state/kubernetes"
-	backendOSS "github.com/opentofu/opentofu/internal/backend/remote-state/oss"
-	backendPg "github.com/opentofu/opentofu/internal/backend/remote-state/pg"
-	backendS3 "github.com/opentofu/opentofu/internal/backend/remote-state/s3"
-	backendCloud "github.com/opentofu/opentofu/internal/cloud"
 	"github.com/opentofu/opentofu/internal/encryption"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
+
+// Remote/cloud backends (azurerm, consul, cos, gcs, http, kubernetes, oss,
+// pg, s3, cloud) are not registered here: their SDKs pull in dependencies
+// with no wasm/wasip1 support.
 
 // Backends are hardcoded into OpenTofu because the API for backends uses
 // complex structures and supporting that over the plugin system is currently
@@ -72,24 +65,8 @@ func Init(services *disco.Disco) {
 	// to the following table.
 
 	backends = map[string]backend.InitFn{
-		"local":  func(enc encryption.StateEncryption) backend.Backend { return backendLocal.New(enc) },
-		"remote": func(enc encryption.StateEncryption) backend.Backend { return backendRemote.New(services, enc) },
-
-		// Remote State backends.
-		"azurerm":    func(enc encryption.StateEncryption) backend.Backend { return backendAzure.New(enc) },
-		"consul":     func(enc encryption.StateEncryption) backend.Backend { return backendConsul.New(enc) },
-		"cos":        func(enc encryption.StateEncryption) backend.Backend { return backendCos.New(enc) },
-		"gcs":        func(enc encryption.StateEncryption) backend.Backend { return backendGCS.New(enc) },
-		"http":       func(enc encryption.StateEncryption) backend.Backend { return backendHTTP.New(enc) },
-		"inmem":      func(enc encryption.StateEncryption) backend.Backend { return backendInmem.New(enc) },
-		"kubernetes": func(enc encryption.StateEncryption) backend.Backend { return backendKubernetes.New(enc) },
-		"oss":        func(enc encryption.StateEncryption) backend.Backend { return backendOSS.New(enc) },
-		"pg":         func(enc encryption.StateEncryption) backend.Backend { return backendPg.New(enc) },
-		"s3":         func(enc encryption.StateEncryption) backend.Backend { return backendS3.New(enc) },
-
-		// Terraform Cloud 'backend'
-		// This is an implementation detail only, used for the cloud package
-		"cloud": func(enc encryption.StateEncryption) backend.Backend { return backendCloud.New(services, enc) },
+		"local": func(enc encryption.StateEncryption) backend.Backend { return backendLocal.New(enc) },
+		"inmem": func(enc encryption.StateEncryption) backend.Backend { return backendInmem.New(enc) },
 	}
 	backendAliases = map[string]string{
 		// There are currently no backend aliases
