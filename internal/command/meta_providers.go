@@ -346,6 +346,10 @@ func (m *Meta) internalProviders() map[string]providers.Factory {
 		"terraform": func() (providers.Interface, error) {
 			return terraformProvider.NewProvider(), nil
 		},
+		// See aws_provider.go.
+		"aws": func() (providers.Interface, error) {
+			return newAWSProvider(), nil
+		},
 	}
 }
 

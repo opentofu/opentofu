@@ -26,7 +26,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/apparentlymart/go-userdirs/userdirs"
 	"github.com/hashicorp/hcl"
 	"github.com/opentofu/svchost"
 
@@ -179,7 +178,7 @@ func (cl *ConfigLoader) LoadConfig(_ context.Context) (*Config, tfdiags.Diagnost
 				config = config.Merge(dirConfig)
 			}
 		}
-		sysSpecificDirs := userdirs.ForApp("OpenTofu", "OpenTofu Project", "org.opentofu")
+		sysSpecificDirs := appUserDirs()
 		for _, dir := range slices.Backward(sysSpecificDirs.ConfigDirs) {
 			if info, err := cl.Stat(dir); err == nil && info.IsDir() {
 				dirConfig, dirDiags := cl.loadConfigDir(dir)

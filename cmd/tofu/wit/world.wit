@@ -1,0 +1,8 @@
+package opentofu:tofu-poc;
+
+world command-poc {
+  include wasi:cli/command@0.3.0;
+  import wasi:http/types@0.3.0;
+  import wasi:http/client@0.3.0;
+  export wasi:http/handler@0.3.0;
+}
