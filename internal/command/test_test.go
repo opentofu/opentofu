@@ -1716,8 +1716,8 @@ func TestTest_InstanceOverrideWithoutMockProvider(t *testing.T) {
 	}
 
 	initCode := RunCommander(t, InitCommander(), meta, nil)
+	initOutput := done(t)
 	if initCode != 0 {
-		initOutput := done(t)
 		t.Fatalf("expected status code 0 but got %d: %s", initCode, initOutput.Stderr())
 	}
 
