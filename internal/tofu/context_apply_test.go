@@ -11654,7 +11654,7 @@ resource "test_resource" "foo" {
 
 	verifySensitiveValues := func(pvms []cty.PathValueMarks) {
 		if len(pvms) != len(wantedAttrPaths) {
-			t.Fatalf("expected %d sensitive paths, got %d", len(wantedAttrPaths), len(pvms))
+			t.Errorf("expected %d sensitive paths, got %d", len(wantedAttrPaths), len(pvms))
 		}
 
 		for _, pvm := range pvms {
@@ -11846,7 +11846,7 @@ resource "test_resource" "foo" {
 	}
 
 	if len(fooState.Current.AttrSensitivePaths) != len(wantedPathValueMarks) {
-		t.Fatalf("wrong number of sensitive paths, expected %d, got, %d", len(wantedPathValueMarks), len(fooState.Current.AttrSensitivePaths))
+		t.Errorf("wrong number of sensitive paths, expected %d, got, %d", len(wantedPathValueMarks), len(fooState.Current.AttrSensitivePaths))
 	}
 
 	for _, path := range fooState.Current.AttrSensitivePaths {

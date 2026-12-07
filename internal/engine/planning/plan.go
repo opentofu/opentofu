@@ -292,6 +292,19 @@ func buildPlanChanges(
 			continue // can't encode a change without a schema
 		}
 
+		// We use Before/After as return values in resource planning and
+		// can't strip marks until after that has been done. Therefore
+		// we sanitize here.
+		// Longer term, we should probably re-think that pattern
+		if change.Before != cty.NilVal {
+			val, pvms := change.Before.UnmarkDeepWithPaths()
+			change.Before = val.MarkWithPaths(states.FilterEncodableMarks(pvms))
+		}
+		if change.After != cty.NilVal {
+			val, pvms := change.After.UnmarkDeepWithPaths()
+			change.After = val.MarkWithPaths(states.FilterEncodableMarks(pvms))
+		}
+
 		changeSrc, err := change.Encode(schema)
 		if err != nil {
 			// TODO: Make this a proper diagnostic, since this can potentially

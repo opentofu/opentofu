@@ -23,7 +23,7 @@ type driftMark struct {
 func newDriftMark(addr addrs.AbsResourceInstance, path cty.Path) any {
 	return driftMark{
 		addr: &addr,
-		path: new(path.Copy()),
+		path: &path,
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/configs/configschema"
+	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/tfdiags"
@@ -28,6 +29,7 @@ type ManagedResourceMoveStateRequest struct {
 
 	SchemaVersion uint64
 	ValueJSON     []byte
+	ValueMarks    []cty.PathValueMarks
 	Private       []byte
 
 	IdentitySchemaVersion *uint64
@@ -37,8 +39,8 @@ type ManagedResourceMoveStateRequest struct {
 func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResourceMoveStateRequest, dispAddr addrs.AbsResourceInstanceObject) (*ManagedResourceStateWithIdentity, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 
-	schema := rt.client.GetProviderSchema(ctx)
-	if !schema.ServerCapabilities.MoveResourceState {
+	providerSchema := rt.client.GetProviderSchema(ctx)
+	if !providerSchema.ServerCapabilities.MoveResourceState {
 		// For providers that don't support this operation at all we'll produce
 		// a more relevant error message because otherwise we'd just return
 		// the generic "Not implemented" error message, which isn't very helpful.
@@ -53,6 +55,12 @@ func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResour
 				req.Provider, rt.providerAddr,
 			),
 		))
+	}
+
+	schema, moreDiags := rt.LoadSchema(ctx)
+	diags = diags.Append(moreDiags)
+	if diags.HasErrors() {
+		return nil, diags
 	}
 
 	// log.Printf("[TRACE] moveResourceStateTransform: new address: %s, previous address: %s", inst.Addr, prevRunAddr)
@@ -77,14 +85,21 @@ func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResour
 		return nil, diags
 	}
 
-	diags = diags.Append(rt.TestValueConformance(ctx, resp.TargetState, dispAddr))
+	targetValue := resp.TargetState
+
+	diags = diags.Append(rt.TestValueConformance(ctx, targetValue, dispAddr))
 	if diags.HasErrors() {
 		return nil, diags
 	}
 
+	targetValue = targetValue.MarkWithPaths(marks.CombinePathValueMarks(
+		req.ValueMarks,
+		schema.Block.ValueMarks(targetValue, nil, nil),
+	))
+
 	return &ManagedResourceStateWithIdentity{
 		ValueWithPrivate: ValueWithPrivate{
-			Value:   resp.TargetState,
+			Value:   targetValue,
 			Private: resp.TargetPrivate,
 		},
 		Identity: resp.TargetIdentity,
@@ -94,6 +109,7 @@ func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResour
 type ManagedResourceUpgradeStateRequest struct {
 	SchemaVersion uint64
 	ValueJSON     []byte
+	ValueMarks    []cty.PathValueMarks
 	Private       []byte
 
 	IdentitySchemaVersion *uint64
@@ -153,10 +169,17 @@ func (rt *ManagedResourceType) UpgradeState(ctx context.Context, req *ManagedRes
 		return nil, diags
 	}
 
-	diags = diags.Append(rt.TestValueConformance(ctx, upgradeResp.UpgradedState, dispAddr))
+	upgradedValue := upgradeResp.UpgradedState
+
+	diags = diags.Append(rt.TestValueConformance(ctx, upgradedValue, dispAddr))
 	if diags.HasErrors() {
 		return nil, diags
 	}
+
+	upgradedValue = upgradedValue.MarkWithPaths(marks.CombinePathValueMarks(
+		req.ValueMarks,
+		schema.Block.ValueMarks(upgradedValue, nil, nil),
+	))
 
 	var newIdentity cty.Value
 	// This is pulled directly from upgrade_resource_state.go
@@ -224,7 +247,7 @@ func (rt *ManagedResourceType) UpgradeState(ctx context.Context, req *ManagedRes
 
 	return &ManagedResourceStateWithIdentity{
 		ValueWithPrivate: ValueWithPrivate{
-			Value:   upgradeResp.UpgradedState,
+			Value:   upgradedValue,
 			Private: req.Private, // Pass through
 		},
 		Identity: newIdentity,
@@ -232,7 +255,8 @@ func (rt *ManagedResourceType) UpgradeState(ctx context.Context, req *ManagedRes
 }
 
 type ManagedResourceImportStateRequest struct {
-	Target providers.ImportTarget
+	Target           providers.ImportTarget
+	ConfigValueMarks []cty.PathValueMarks
 }
 
 type ManagedResourceStateWithIdentity struct {
@@ -242,6 +266,12 @@ type ManagedResourceStateWithIdentity struct {
 
 func (rt *ManagedResourceType) ImportState(ctx context.Context, req *ManagedResourceImportStateRequest, dispAddr addrs.AbsResourceInstanceObject) (*ManagedResourceStateWithIdentity, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
+
+	schema, moreDiags := rt.LoadSchema(ctx)
+	diags = diags.Append(moreDiags)
+	if diags.HasErrors() {
+		return nil, diags
+	}
 
 	resp := rt.client.ImportResourceState(ctx, providers.ImportResourceStateRequest{
 		TypeName: rt.typeName,
@@ -296,7 +326,11 @@ func (rt *ManagedResourceType) ImportState(ctx context.Context, req *ManagedReso
 		return nil, diags
 	}
 
-	if imported[0].State.IsNull() {
+	importedValue := imported[0].State
+	importedPrivate := imported[0].Private
+	importedIdentity := imported[0].Identity
+
+	if importedValue.IsNull() {
 		importDesc := req.Target.ID
 		if importDesc == "" {
 			importDesc = req.Target.Identity.GoString()
@@ -311,9 +345,14 @@ func (rt *ManagedResourceType) ImportState(ctx context.Context, req *ManagedReso
 		))
 	}
 
+	importedValue = importedValue.MarkWithPaths(marks.CombinePathValueMarks(
+		req.ConfigValueMarks,
+		schema.Block.ValueMarks(importedValue, nil, nil),
+	))
+
 	return &ManagedResourceStateWithIdentity{
-		ValueWithPrivate: ValueWithPrivate{Value: imported[0].State, Private: imported[0].Private},
-		Identity:         imported[0].Identity,
+		ValueWithPrivate: ValueWithPrivate{Value: importedValue, Private: importedPrivate},
+		Identity:         importedIdentity,
 	}, diags
 }
 
@@ -326,9 +365,15 @@ func (rt *ManagedResourceType) RefreshState(ctx context.Context, req *ManagedRes
 		return nil, diags
 	}
 
+	priorVal := req.Value
+	var priorPaths []cty.PathValueMarks
+	if priorVal.ContainsMarked() {
+		priorVal, priorPaths = req.Value.UnmarkDeepWithPaths()
+	}
+
 	providerReq := providers.ReadResourceRequest{
 		TypeName:      rt.typeName,
-		PriorState:    req.Value,
+		PriorState:    priorVal,
 		Private:       req.Private,
 		PriorIdentity: req.Identity,
 	}
@@ -380,6 +425,13 @@ func (rt *ManagedResourceType) RefreshState(ctx context.Context, req *ManagedRes
 		}
 		log.Print(buf.String())
 	}
+
+	// Bring in the marks from the schema for the value, this will be merged with the marks from the
+	// previous value to preserve user-marked values, for example: someone passing a sensitive arg to a non-sensitive
+	// prop on a resource
+	// Deprecated marks are not added here (..., nil, false)
+	marks := marks.CombinePathValueMarks(priorPaths, schema.Block.ValueMarks(newState, nil, nil))
+	newState = newState.MarkWithPaths(marks)
 
 	return &ManagedResourceStateWithIdentity{
 		ValueWithPrivate: ValueWithPrivate{
@@ -438,22 +490,21 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 	// forced to match the corresponding value from currentVal, if any.
 	desiredVal = processIgnoreChanges(currentVal, desiredVal, req.IgnoreChangesPaths, schema.Block)
 
+	currentValUnmarked, _ := currentVal.UnmarkDeepWithPaths()
+	desiredValUnmarked, desiredMarks := desiredVal.UnmarkDeepWithPaths()
+
 	// proposedVal is essentially a default answer for how to merge currentVal
 	// and desiredVal, which providers are allowed to use as a shortcut in
 	// their planning logic for simple cases where no special planning behavior
 	// is needed. Providers are allowed to ignore this value completely and
 	// implement their own merging logic though, as long as the result conforms
 	// to the rules that [objchange.AssertPlanValid] enforces.
-	var proposedVal cty.Value
-	if !desiredVal.IsNull() {
-		proposedVal = objchange.ProposedNew(schema.Block, currentVal, desiredVal)
+	var proposedValUnmarked cty.Value
+	if !desiredValUnmarked.IsNull() {
+		proposedValUnmarked = objchange.ProposedNew(schema.Block, currentValUnmarked, desiredValUnmarked)
 	} else {
-		proposedVal = cty.NullVal(ty)
+		proposedValUnmarked = cty.NullVal(ty)
 	}
-
-	currentValUnmarked, currentMarks := currentVal.UnmarkDeepWithPaths()
-	desiredValUnmarked, desiredMarks := desiredVal.UnmarkDeepWithPaths()
-	proposedValUnmarked, _ := proposedVal.UnmarkDeep()
 
 	var resp providers.PlanResourceChangeResponse
 	if !desiredValUnmarked.IsNull() || rt.providerCanPlanDestroy(ctx) {
@@ -542,9 +593,10 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 		}
 	}
 
-	// FIXME: plannedVal also needs sensitive marks added to it based on the
-	// static attribute flags in the resource type schema.
-	plannedVal := plannedValUnmarked.MarkWithPaths(currentMarks).MarkWithPaths(desiredMarks)
+	plannedVal := plannedValUnmarked.MarkWithPaths(marks.CombinePathValueMarks(
+		desiredMarks,
+		schema.Block.ValueMarks(plannedValUnmarked, nil, nil),
+	))
 
 	// This mark is needed for data resources downstream, which
 	// implicitly depend on the entire managed resource having no pending changes.

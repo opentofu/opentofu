@@ -16,6 +16,7 @@ import (
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/engine/internal/exec"
 	"github.com/opentofu/opentofu/internal/lang/eval"
+	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/resources"
 	"github.com/opentofu/opentofu/internal/states"
@@ -352,7 +353,7 @@ func (ops *execOperations) ManagedApply(
 	// them to the result.
 	priorValUnmarked, _ := plan.PriorStateVal.UnmarkDeep()
 	configValUnmarked, _ := plan.ConfigVal.UnmarkDeep()
-	plannedValUnmarked, _ := plan.PlannedVal.UnmarkDeep()
+	plannedValUnmarked, plannedPaths := plan.PlannedVal.UnmarkDeepWithPaths()
 
 	// Some provider client implementations can't tolerate the values being
 	// completely nil, so we'll substitute null values to avoid crashes.
@@ -365,6 +366,8 @@ func (ops *execOperations) ManagedApply(
 	if plannedValUnmarked == cty.NilVal {
 		plannedValUnmarked = cty.NullVal(schema.Block.ImpliedType())
 	}
+
+	// TODO if action == Update && Prior == Planned && priorMarks != plannedMarks { Update marks and don't bother the provider }
 
 	providerClient, moreDiags := ops.configOracle.ProviderInstance(ctx, providerConfigAddr)
 	diags = diags.Append(moreDiags)
@@ -498,9 +501,15 @@ func (ops *execOperations) ManagedApply(
 			}
 		}
 
+		newVal := resp.NewState
+		newVal = newVal.MarkWithPaths(marks.CombinePathValueMarks(
+			states.FilterEncodableMarks(plannedPaths),
+			schema.Block.ValueMarks(newVal, nil, nil),
+		))
+
 		state = &states.ResourceInstanceObjectFull{
 			Status:               status,
-			Value:                resp.NewState,
+			Value:                newVal,
 			Private:              resp.Private,
 			ProviderInstanceAddr: providerConfigAddr,
 			ResourceType:         plan.ResourceType,

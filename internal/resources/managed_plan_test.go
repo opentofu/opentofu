@@ -16,6 +16,7 @@ import (
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/configs/configschema"
+	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/tfdiags"
@@ -249,7 +250,7 @@ func TestManagedResourceTypePlanChanges(t *testing.T) {
 				}),
 				Planned: ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
-						"name": objchange.ValuePendingChange(cty.StringVal("rumpelstiltskin").Mark("mischievous").Mark("imp"), objAddr.InstanceAddr),
+						"name": objchange.ValuePendingChange(cty.StringVal("rumpelstiltskin").Mark("mischievous"), objAddr.InstanceAddr),
 					}),
 				},
 			},
@@ -277,10 +278,7 @@ func TestManagedResourceTypePlanChanges(t *testing.T) {
 				}),
 				Planned: ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
-						"password": objchange.ValuePendingChange(cty.StringVal("12345"), objAddr.InstanceAddr),
-						// FIXME: We've not actually implemented the schema-based marking yet,
-						// but this result should actually be:
-						// cty.StringVal("12345").Mark(marks.Sensitive),
+						"password": objchange.ValuePendingChange(cty.StringVal("12345"), objAddr.InstanceAddr).Mark(marks.Sensitive),
 					}),
 				},
 			},
