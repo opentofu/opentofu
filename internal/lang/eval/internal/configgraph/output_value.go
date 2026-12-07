@@ -16,8 +16,8 @@ import (
 	"github.com/zclconf/go-cty/cty/convert"
 
 	"github.com/opentofu/opentofu/internal/addrs"
-	"github.com/opentofu/opentofu/internal/checks"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
+	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/tfdiags"
@@ -52,6 +52,8 @@ type OutputValue struct {
 	// If ForceEphemeral is true then the final value will be marked as
 	// ephemeral regardless of whether the associated raw value was ephemeral.
 	ForceEphemeral bool
+
+	valueOnce grapheval.Once[cty.Value]
 }
 
 var _ exprs.Valuer = (*OutputValue)(nil)
@@ -81,6 +83,9 @@ func (o *OutputValue) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diag
 
 // Value implements exprs.Valuer.
 func (o *OutputValue) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+	return o.valueOnce.Do(ctx, o.value, o.ValueSourceRange(), "Value of %s", o.Addr)
+}
+func (o *OutputValue) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, o.Addr, "Value")
 	var diags tfdiags.Diagnostics
 
@@ -90,25 +95,7 @@ func (o *OutputValue) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics
 	// to provide a more specialized error message for certain cases, which
 	// would then replace a more general error message that might otherwise
 	// be produced by expression evaluation.
-	//
-	// TODO: We probably need to find some way to collect up check results for
-	// inclusion in the checks summary in the plan or state, but for now we're
-	// not worrying about that because it's pretty rarely-used functionality.
-	preconditionMarks, moreDiags := CheckAllRules(ctx,
-		slices.Values(o.Preconditions),
-		func(ruleDeclRange tfdiags.SourceRange, status checks.Status, errMsg string) tfdiags.Diagnostics {
-			var diags tfdiags.Diagnostics
-			if status == checks.StatusFail {
-				diags = diags.Append(&hcl.Diagnostic{
-					Severity: hcl.DiagError,
-					Summary:  "Output value precondition failed",
-					Detail:   fmt.Sprintf("%s\n\nThis problem was reported by the precondition at %s.", errMsg, ruleDeclRange.StartString()),
-					Subject:  MaybeHCLSourceRange(o.ValueSourceRange()),
-				})
-			}
-			return diags
-		},
-	)
+	preconditionMarks, moreDiags := CheckAllRulesDefault(ctx, o.Addr, addrs.OutputPrecondition, slices.Values(o.Preconditions), o.ValueSourceRange())
 	diags = diags.Append(moreDiags)
 
 	if diags.HasErrors() {
@@ -117,7 +104,8 @@ func (o *OutputValue) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics
 		return exprs.AsEvalError(cty.UnknownVal(o.TargetType.WithoutOptionalAttributesDeep())).WithMarks(preconditionMarks), diags
 	}
 
-	rawV, diags := o.RawValue.Value(ctx)
+	rawV, moreDiags := o.RawValue.Value(ctx)
+	diags = diags.Append(moreDiags)
 	if o.TargetDefaults != nil {
 		rawV = o.TargetDefaults.Apply(rawV)
 	}

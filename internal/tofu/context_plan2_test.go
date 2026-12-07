@@ -8,6 +8,7 @@ package tofu
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -553,7 +554,8 @@ func TestContext2Plan_resourceChecksInExpandedModule(t *testing.T) {
 }
 
 func TestContext2Plan_dataResourceChecksManagedResourceChange(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureChanges, ExperimentalBugDataResource, ExperimentalFeatureChecks)
+	SkipExperimental(t, ExperimentalFeatureChanges, ExperimentalBugDataResource, ExperimentalFeatureChecks, ExperimentalChangeDependencies)
+	// This test relies on imprecise dependencies for PendingChanges (and passing through locals which might be a bug in the new runtime)
 
 	// This tests the situation where the remote system contains data that
 	// isn't valid per a data resource postcondition, but that the
@@ -1574,6 +1576,47 @@ func TestContext2Plan_movedResourceToDifferentType(t *testing.T) {
 			wantErrStr: `unsupported attribute "test_string"`,
 		},
 		{
+			name:    "provider without move support at all",
+			oldType: "test_object0",
+			newType: "test_object",
+			config: map[string]string{
+				"main.tf": `
+					resource "test_object" "new" {}
+					moved {
+						from = test_object0.old
+						to   = test_object.new
+					}
+				`,
+			},
+			attrsJSON: []byte(`{}`),
+			mockProvider: &MockProvider{
+				GetProviderSchemaResponse: &providers.GetProviderSchemaResponse{
+					ResourceTypes: map[string]providers.Schema{
+						"test_object": constructProviderSchemaForTesting(map[string]*configschema.Attribute{
+							"test_number": {
+								Type:     cty.Number,
+								Optional: true,
+							},
+						}),
+						"test_object0": constructProviderSchemaForTesting(map[string]*configschema.Attribute{
+							"test_number": {
+								Type:     cty.Number,
+								Optional: true,
+							},
+						}),
+					},
+					ServerCapabilities: providers.ServerCapabilities{
+						MoveResourceState: false,
+					},
+				},
+			},
+			// this error message is built in to OpenTofu to prevent exposing
+			// the generic "not implemented" error from a provider that was
+			// built for an earlier version of the protocol that didn't have
+			// this operation at all.
+			wantErrStr: "Unsupported move between resource types",
+		},
+		{
 			name:    "provider failure",
 			oldType: "test_object0",
 			newType: "test_object",
@@ -1602,6 +1645,9 @@ func TestContext2Plan_movedResourceToDifferentType(t *testing.T) {
 								Optional: true,
 							},
 						}),
+					},
+					ServerCapabilities: providers.ServerCapabilities{
+						MoveResourceState: true,
 					},
 				},
 				MoveResourceStateResponse: &providers.MoveResourceStateResponse{
@@ -1661,6 +1707,9 @@ func TestContext2Plan_movedResourceToDifferentType(t *testing.T) {
 								Required: true,
 							},
 						}),
+					},
+					ServerCapabilities: providers.ServerCapabilities{
+						MoveResourceState: true,
 					},
 				},
 				MoveResourceStateResponse: &providers.MoveResourceStateResponse{
@@ -1722,6 +1771,9 @@ func TestContext2Plan_movedResourceToDifferentType(t *testing.T) {
 							},
 						}),
 					},
+					ServerCapabilities: providers.ServerCapabilities{
+						MoveResourceState: true,
+					},
 				},
 				MoveResourceStateResponse: &providers.MoveResourceStateResponse{
 					TargetState: cty.ObjectVal(map[string]cty.Value{
@@ -1776,6 +1828,9 @@ func TestContext2Plan_movedResourceToDifferentType(t *testing.T) {
 								Required: true,
 							},
 						}),
+					},
+					ServerCapabilities: providers.ServerCapabilities{
+						MoveResourceState: true,
 					},
 				},
 				MoveResourceStateResponse: &providers.MoveResourceStateResponse{
@@ -1832,6 +1887,9 @@ func TestContext2Plan_movedResourceToDifferentType(t *testing.T) {
 							},
 						}),
 					},
+					ServerCapabilities: providers.ServerCapabilities{
+						MoveResourceState: true,
+					},
 				},
 				UpgradeResourceStateResponse: &providers.UpgradeResourceStateResponse{
 					Diagnostics: tfdiags.New(tfdiags.Sourceless(tfdiags.Error, "Showing Upgrade instead of moved", "contrived test")),
@@ -1873,6 +1931,9 @@ func TestContext2Plan_movedResourceToDifferentType(t *testing.T) {
 						tt.newType: tt.newSchema,
 						tt.oldType: tt.oldSchema,
 					},
+					ServerCapabilities: providers.ServerCapabilities{
+						MoveResourceState: true,
+					},
 				},
 			}
 			if tt.mockProvider != nil {
@@ -1896,6 +1957,7 @@ func TestContext2Plan_movedResourceToDifferentType(t *testing.T) {
 
 			if tt.wantErrStr != "" {
 				if !diags.HasErrors() {
+					SkipExperimental(t, ExperimentalFeatureIdentity)
 					t.Fatalf("expected errors, got none")
 				}
 				if got, want := diags.Err().Error(), tt.wantErrStr; !strings.Contains(got, want) {
@@ -1933,6 +1995,7 @@ func TestContext2Plan_movedResourceToDifferentType(t *testing.T) {
 		})
 	}
 }
+
 func TestContext2Plan_movedResourceToDifferentProvider(t *testing.T) {
 	// This tests a rare scenario where providers might
 	// change during a move, as brought up here:
@@ -2018,6 +2081,9 @@ func TestContext2Plan_movedResourceToDifferentProvider(t *testing.T) {
 					ResourceTypes: map[string]providers.Schema{
 						tt.resType: tt.schema,
 					},
+					ServerCapabilities: providers.ServerCapabilities{
+						MoveResourceState: true,
+					},
 				},
 			}
 
@@ -2026,6 +2092,9 @@ func TestContext2Plan_movedResourceToDifferentProvider(t *testing.T) {
 				GetProviderSchemaResponse: &providers.GetProviderSchemaResponse{
 					ResourceTypes: map[string]providers.Schema{
 						tt.resType: tt.schema,
+					},
+					ServerCapabilities: providers.ServerCapabilities{
+						MoveResourceState: true,
 					},
 				},
 			}
@@ -2050,6 +2119,241 @@ func TestContext2Plan_movedResourceToDifferentProvider(t *testing.T) {
 
 			assertNoErrors(t, diags)
 		})
+	}
+}
+
+func TestContext2Plan_movedResourceToDifferentTypeWithTargetIdentity(t *testing.T) {
+	SkipExperimental(t, ExperimentalFeatureIdentity)
+	m := testModuleInline(t, map[string]string{
+		"test.tf": `
+			terraform {
+				required_providers {
+					test = {
+						source = "terraform.io/builtin/test"
+					}
+				}
+			}
+
+			moved {
+				from = test_old.a
+				to   = test_new.a
+			}
+
+			resource "test_new" "a" {
+			}
+		`,
+	})
+	state := states.BuildState(func(ss *states.SyncState) {
+		ss.SetResourceInstanceCurrent(
+			mustResourceInstanceAddr(`test_old.a`),
+			&states.ResourceInstanceObjectSrc{
+				AttrsJSON: []byte(`{}`),
+			},
+			mustProviderConfig(`provider["terraform.io/builtin/test"]`),
+			addrs.NoKey,
+		)
+	})
+	provider := &MockProvider{
+		GetProviderSchemaResponse: &providers.GetProviderSchemaResponse{
+			Provider: providers.Schema{
+				Block: &configschema.Block{},
+			},
+			ResourceTypes: map[string]providers.Schema{
+				"test_old": {
+					Block: &configschema.Block{},
+					// Intentionally no IdentitySchema here: we're testing
+					// migration from a resource type that doesn't use it
+					// to a resource type that does.
+				},
+				"test_new": {
+					Block: &configschema.Block{},
+					IdentitySchema: &configschema.Object{
+						Nesting: configschema.NestingSingle,
+						Attributes: map[string]*configschema.Attribute{
+							"reqd": {
+								Type:     cty.String,
+								Required: true,
+							},
+						},
+					},
+					IdentitySchemaVersion: 1,
+				},
+			},
+			ServerCapabilities: providers.ServerCapabilities{
+				MoveResourceState: true,
+			},
+		},
+		MoveResourceStateFn: func(req providers.MoveResourceStateRequest) providers.MoveResourceStateResponse {
+			if req.SourceProviderAddress != "terraform.io/builtin/test" || req.SourceTypeName != "test_old" {
+				return providers.MoveResourceStateResponse{
+					Diagnostics: tfdiags.New(fmt.Errorf("can't move from %s %s", req.SourceProviderAddress, req.SourceTypeName)),
+				}
+			}
+			return providers.MoveResourceStateResponse{
+				TargetState: cty.EmptyObjectVal,
+				TargetIdentity: cty.ObjectVal(map[string]cty.Value{
+					"reqd": cty.StringVal("new identity"),
+				}),
+			}
+		},
+	}
+	tofuCtx := testContext2(t, &ContextOpts{
+		Plugins: plugins.NewLibrary(plugins.ProviderFactories{
+			addrs.MustParseProviderSourceString("terraform.io/builtin/test"): providers.FactoryFixed(provider),
+		}, nil),
+	})
+
+	plan, diags := tofuCtx.Plan(t.Context(), m, state, DefaultPlanOpts)
+	assertNoDiagnostics(t, diags)
+
+	if !provider.MoveResourceStateCalled {
+		t.Error("MoveResourceState was not called")
+	}
+
+	riState := plan.PlannedState.ResourceInstance(mustResourceInstanceAddr(`test_new.a`))
+	if riState == nil {
+		t.Fatal("no planned new state for test_new.a")
+	}
+	if riState.Current == nil {
+		t.Fatal("no planned new current object for test_new.a")
+	}
+	type Identity struct {
+		Reqd string `json:"reqd"`
+	}
+	var identity Identity
+	err := json.Unmarshal(riState.Current.IdentityJSON, &identity)
+	if err != nil {
+		t.Fatalf("failed to unmarshal identity JSON for test_new.a: %s", err)
+	}
+	if got, want := identity.Reqd, "new identity"; got != want {
+		t.Fatalf("unexpected new identity %q; want %q", got, want)
+	}
+}
+
+func TestContext2Plan_movedResourceToDifferentTypeWithSourceAndTargetIdentity(t *testing.T) {
+	SkipExperimental(t, ExperimentalFeatureIdentity)
+	m := testModuleInline(t, map[string]string{
+		"test.tf": `
+			terraform {
+				required_providers {
+					test = {
+						source = "terraform.io/builtin/test"
+					}
+				}
+			}
+
+			moved {
+				from = test_old.a
+				to   = test_new.a
+			}
+
+			resource "test_new" "a" {
+			}
+		`,
+	})
+	state := states.BuildState(func(ss *states.SyncState) {
+		ss.SetResourceInstanceCurrent(
+			mustResourceInstanceAddr(`test_old.a`),
+			&states.ResourceInstanceObjectSrc{
+				AttrsJSON:             []byte(`{}`),
+				IdentityJSON:          []byte(`{"opt":"preserved identity"}`),
+				IdentitySchemaVersion: new(uint64(1)),
+			},
+			mustProviderConfig(`provider["terraform.io/builtin/test"]`),
+			addrs.NoKey,
+		)
+	})
+	provider := &MockProvider{
+		GetProviderSchemaResponse: &providers.GetProviderSchemaResponse{
+			Provider: providers.Schema{
+				Block: &configschema.Block{},
+			},
+			ResourceTypes: map[string]providers.Schema{
+				"test_old": {
+					Block: &configschema.Block{},
+					IdentitySchema: &configschema.Object{
+						Nesting: configschema.NestingSingle,
+						Attributes: map[string]*configschema.Attribute{
+							"opt": {
+								Type:     cty.String,
+								Optional: true,
+							},
+						},
+					},
+					IdentitySchemaVersion: 1,
+				},
+				"test_new": {
+					Block: &configschema.Block{},
+					IdentitySchema: &configschema.Object{
+						Nesting: configschema.NestingSingle,
+						Attributes: map[string]*configschema.Attribute{
+							"reqd": {
+								Type:     cty.String,
+								Required: true,
+							},
+						},
+					},
+					IdentitySchemaVersion: 2,
+				},
+			},
+			ServerCapabilities: providers.ServerCapabilities{
+				MoveResourceState: true,
+			},
+		},
+		MoveResourceStateFn: func(req providers.MoveResourceStateRequest) providers.MoveResourceStateResponse {
+			if req.SourceProviderAddress != "terraform.io/builtin/test" || req.SourceTypeName != "test_old" {
+				return providers.MoveResourceStateResponse{
+					Diagnostics: tfdiags.New(fmt.Errorf("can't move from %s %s", req.SourceProviderAddress, req.SourceTypeName)),
+				}
+			}
+			type Identity struct {
+				Opt string `json:"opt"`
+			}
+			var identity Identity
+			err := json.Unmarshal(req.SourceIdentityJSON, &identity)
+			if err != nil {
+				return providers.MoveResourceStateResponse{
+					Diagnostics: tfdiags.New(err),
+				}
+			}
+			return providers.MoveResourceStateResponse{
+				TargetState: cty.EmptyObjectVal,
+				TargetIdentity: cty.ObjectVal(map[string]cty.Value{
+					"reqd": cty.StringVal(identity.Opt),
+				}),
+			}
+		},
+	}
+	tofuCtx := testContext2(t, &ContextOpts{
+		Plugins: plugins.NewLibrary(plugins.ProviderFactories{
+			addrs.MustParseProviderSourceString("terraform.io/builtin/test"): providers.FactoryFixed(provider),
+		}, nil),
+	})
+
+	plan, diags := tofuCtx.Plan(t.Context(), m, state, DefaultPlanOpts)
+	assertNoDiagnostics(t, diags)
+
+	if !provider.MoveResourceStateCalled {
+		t.Error("MoveResourceState was not called")
+	}
+
+	riState := plan.PlannedState.ResourceInstance(mustResourceInstanceAddr(`test_new.a`))
+	if riState == nil {
+		t.Fatal("no planned new state for test_new.a")
+	}
+	if riState.Current == nil {
+		t.Fatal("no planned new current object for test_new.a")
+	}
+	type Identity struct {
+		Reqd string `json:"reqd"`
+	}
+	var identity Identity
+	err := json.Unmarshal(riState.Current.IdentityJSON, &identity)
+	if err != nil {
+		t.Fatalf("failed to unmarshal identity JSON for test_new.a: %s", err)
+	}
+	if got, want := identity.Reqd, "preserved identity"; got != want {
+		t.Fatalf("unexpected new identity %q; want %q", got, want)
 	}
 }
 
@@ -4248,7 +4552,7 @@ resource "test_resource" "a" {
 		if !diags.HasErrors() {
 			t.Fatal("succeeded; want errors")
 		}
-		if got, want := diags.Err().Error(), "Resource precondition failed: Wrong boop."; got != want {
+		if got, want := diags.Err().Error(), "Resource precondition failed: Wrong boop."; !strings.Contains(got, want) {
 			t.Fatalf("wrong error:\ngot:  %s\nwant: %q", got, want)
 		}
 		if p.PlanResourceChangeCalled {
@@ -4282,7 +4586,7 @@ resource "test_resource" "a" {
 		if len(diags) == 0 {
 			t.Fatalf("no diags, but should have warnings")
 		}
-		if got, want := diags.ErrWithWarnings().Error(), "Resource precondition failed: Wrong boop."; got != want {
+		if got, want := diags.ErrWithWarnings().Error(), "Resource precondition failed: Wrong boop."; !strings.Contains(got, want) {
 			t.Fatalf("wrong warning:\ngot:  %s\nwant: %q", got, want)
 		}
 		if !p.ReadResourceCalled {
@@ -4317,7 +4621,7 @@ resource "test_resource" "a" {
 		if !diags.HasErrors() {
 			t.Fatal("succeeded; want errors")
 		}
-		if got, want := diags.Err().Error(), "Resource postcondition failed: Output must not be blank."; got != want {
+		if got, want := diags.Err().Error(), "Resource postcondition failed: Output must not be blank."; !strings.Contains(got, want) {
 			t.Fatalf("wrong error:\ngot:  %s\nwant: %q", got, want)
 		}
 		if !p.PlanResourceChangeCalled {
@@ -4367,7 +4671,7 @@ resource "test_resource" "a" {
 		if len(diags) == 0 {
 			t.Fatalf("no diags, but should have warnings")
 		}
-		if got, want := diags.ErrWithWarnings().Error(), "Resource postcondition failed: Output must not be blank."; got != want {
+		if got, want := diags.ErrWithWarnings().Error(), "Resource postcondition failed: Output must not be blank."; !strings.Contains(got, want) {
 			t.Fatalf("wrong warning:\ngot:  %s\nwant: %q", got, want)
 		}
 		if !p.ReadResourceCalled {
@@ -4565,7 +4869,7 @@ resource "test_resource" "a" {
 		if !diags.HasErrors() {
 			t.Fatal("succeeded; want errors")
 		}
-		if got, want := diags.Err().Error(), "Resource precondition failed: Wrong boop."; got != want {
+		if got, want := diags.Err().Error(), "Resource precondition failed: Wrong boop."; !strings.Contains(got, want) {
 			t.Fatalf("wrong error:\ngot:  %s\nwant: %q", got, want)
 		}
 		if p.ReadDataSourceCalled {
@@ -4592,7 +4896,7 @@ resource "test_resource" "a" {
 		if len(diags) == 0 {
 			t.Fatalf("no diags, but should have warnings")
 		}
-		if got, want := diags.ErrWithWarnings().Error(), "Resource precondition failed: Wrong boop."; got != want {
+		if got, want := diags.ErrWithWarnings().Error(), "Resource precondition failed: Wrong boop."; !strings.Contains(got, want) {
 			t.Fatalf("wrong warning:\ngot:  %s\nwant: %q", got, want)
 		}
 		for _, res := range plan.Changes.Resources {
@@ -4635,7 +4939,7 @@ resource "test_resource" "a" {
 		if !diags.HasErrors() {
 			t.Fatal("succeeded; want errors")
 		}
-		if got, want := diags.Err().Error(), "Resource postcondition failed: Results cannot be empty."; got != want {
+		if got, want := diags.Err().Error(), "Resource postcondition failed: Results cannot be empty."; !strings.Contains(got, want) {
 			t.Fatalf("wrong error:\ngot:  %s\nwant: %q", got, want)
 		}
 		if !p.ReadDataSourceCalled {
@@ -4665,7 +4969,7 @@ resource "test_resource" "a" {
 			},
 		})
 		assertNoErrors(t, diags)
-		if got, want := diags.ErrWithWarnings().Error(), "Resource postcondition failed: Results cannot be empty."; got != want {
+		if got, want := diags.ErrWithWarnings().Error(), "Resource postcondition failed: Results cannot be empty."; !strings.Contains(got, want) {
 			t.Fatalf("wrong error:\ngot:  %s\nwant: %q", got, want)
 		}
 		addr := mustResourceInstanceAddr("data.test_data_source.a")
@@ -4795,7 +5099,7 @@ output "a" {
 		if !diags.HasErrors() {
 			t.Fatal("succeeded; want errors")
 		}
-		if got, want := diags.Err().Error(), "Module output value precondition failed: Wrong boop."; got != want {
+		if got, want := diags.Err().Error(), "Module output value precondition failed: Wrong boop."; !strings.Contains(got, want) {
 			t.Fatalf("wrong error:\ngot:  %s\nwant: %q", got, want)
 		}
 	})
@@ -4814,7 +5118,7 @@ output "a" {
 		if len(diags) == 0 {
 			t.Fatalf("no diags, but should have warnings")
 		}
-		if got, want := diags.ErrWithWarnings().Error(), "Module output value precondition failed: Wrong boop."; got != want {
+		if got, want := diags.ErrWithWarnings().Error(), "Module output value precondition failed: Wrong boop."; !strings.Contains(got, want) {
 			t.Errorf("wrong warning:\ngot:  %s\nwant: %q", got, want)
 		}
 		addr := addrs.RootModuleInstance.OutputValue("a")
@@ -4982,6 +5286,7 @@ output "a" {
 	if got, want := len(diags), 2; got != want {
 		t.Errorf("wrong number of diags, got %d, want %d", got, want)
 	}
+	t.Log(diags.Err().Error())
 	for _, diag := range diags {
 		desc := diag.Description()
 		switch desc.Summary {

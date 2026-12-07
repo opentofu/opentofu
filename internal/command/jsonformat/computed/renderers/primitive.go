@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"strings"
 
+	pdiff "github.com/paulhankin/diff"
 	"github.com/zclconf/go-cty/cty"
 
-	"github.com/opentofu/opentofu/internal/command/jsonformat/collections"
 	"github.com/opentofu/opentofu/internal/command/jsonformat/computed"
 	"github.com/opentofu/opentofu/internal/command/jsonformat/structured"
 	"github.com/opentofu/opentofu/internal/command/jsonformat/structured/attribute_path"
@@ -153,29 +153,49 @@ func (renderer primitiveRenderer) renderStringDiff(diff computed.Diff, indent in
 
 		if !beforeString.IsMultiline && !afterString.IsMultiline {
 			return fmt.Sprintf("%s %s %s%s", beforeString.RenderSimple(), opts.Colorize.Color("[yellow]->[reset]"), afterString.RenderSimple(), forcesReplacement(diff.Replace, opts))
+		} else if beforeString.IsMultiline && !afterString.IsMultiline {
+			beforeLines := strings.Split(beforeString.String, "\n")
+			res := make([]string, len(beforeLines))
+			for i, line := range beforeLines {
+				res[i] = fmt.Sprintf("%s%s", formatIndent(indent+2), line)
+			}
+			return fmt.Sprintf("<<-EOT%s\n%s\n%sEOT %s %s", forcesReplacement(diff.Replace, opts), strings.Join(res, "\n"), formatIndent(indent+1), opts.Colorize.Color("[yellow]->[reset]"), afterString.RenderSimple())
+		} else if afterString.IsMultiline && !beforeString.IsMultiline {
+			afterLines := strings.Split(afterString.String, "\n")
+			res := make([]string, len(afterLines))
+			for i, line := range afterLines {
+				res[i] = fmt.Sprintf("%s%s", formatIndent(indent+2), line)
+			}
+			return fmt.Sprintf("%s %s <<-EOT%s\n%s\n%sEOT", beforeString.RenderSimple(), opts.Colorize.Color("[yellow]->[reset]"), forcesReplacement(diff.Replace, opts), strings.Join(res, "\n"), formatIndent(indent+1))
 		}
 
 		beforeLines := strings.Split(beforeString.String, "\n")
 		afterLines := strings.Split(afterString.String, "\n")
 
-		processIndices := func(beforeIx, afterIx int) {
-			if beforeIx < 0 || beforeIx >= len(beforeLines) {
-				lines = append(lines, fmt.Sprintf("%s%s%s", formatIndent(indent+1), writeDiffActionSymbol(plans.Create, opts), afterLines[afterIx]))
-				return
+		// The following is a modified version of pdiff.UnifiedDiff(beforeLines, afterLines)
+		// which produces the variant of the output that OpenTofu expects
+		s0, s1 := pdiff.NewLineSequence(afterLines), pdiff.NewLineSequence(beforeLines)
+		edits := pdiff.NewDiffer().Diff(s0, s1)
+		i, j := 0, 0
+		for _, e := range edits {
+			for row := 0; row < e.DI|e.DJ; row++ {
+				var line string
+				var opt plans.Action
+				switch {
+				case e.DI != 0 && e.DJ != 0:
+					opt = plans.NoOp
+					line = afterLines[i+row]
+				case e.DI != 0:
+					opt = plans.Create
+					line = afterLines[i+row]
+				case e.DJ != 0:
+					opt = plans.Delete
+					line = beforeLines[j+row]
+				}
+				lines = append(lines, fmt.Sprintf("%s%s%s", formatIndent(indent+1), writeDiffActionSymbol(opt, opts), line))
 			}
-
-			if afterIx < 0 || afterIx >= len(afterLines) {
-				lines = append(lines, fmt.Sprintf("%s%s%s", formatIndent(indent+1), writeDiffActionSymbol(plans.Delete, opts), beforeLines[beforeIx]))
-				return
-			}
-
-			lines = append(lines, fmt.Sprintf("%s%s%s", formatIndent(indent+1), writeDiffActionSymbol(plans.NoOp, opts), beforeLines[beforeIx]))
+			i, j = i+e.DI, j+e.DJ
 		}
-		isObjType := func(_, _ string) bool {
-			return false
-		}
-
-		collections.ProcessSlice(beforeLines, afterLines, processIndices, isObjType)
 	}
 
 	// We return early if we find non-multiline strings or JSON strings, so we

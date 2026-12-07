@@ -34,12 +34,10 @@ type Function struct {
 }
 
 type FunctionParameter struct {
-	Name         string
-	Description  string
-	TypeExpr     *hcl.Expression
-	AllowNull    bool
-	AllowUnknown bool
-	Validations  []FunctionParameterValidation
+	Name        string
+	Description string
+	TypeExpr    *hcl.Expression
+	Validations []FunctionParameterValidation
 }
 
 type FunctionParameterValidation struct {
@@ -74,9 +72,6 @@ func decodeFunctionBlock(block *hcl.Block) (*Function, hcl.Diagnostics) {
 			param := FunctionParameter{
 				Name:     block.Labels[0],
 				TypeExpr: nil,
-
-				AllowUnknown: true,
-				AllowNull:    true,
 			}
 			if !hclsyntax.ValidIdentifier(param.Name) {
 				diags = append(diags, &hcl.Diagnostic{
@@ -95,14 +90,6 @@ func decodeFunctionBlock(block *hcl.Block) (*Function, hcl.Diagnostics) {
 			}
 			if attr, ok := content.Attributes["description"]; ok {
 				valDiags := gohcl.DecodeExpression(attr.Expr, nil, &param.Description)
-				diags = append(diags, valDiags...)
-			}
-			if attr, ok := content.Attributes["allow_unknown"]; ok {
-				valDiags := gohcl.DecodeExpression(attr.Expr, nil, &param.AllowUnknown)
-				diags = append(diags, valDiags...)
-			}
-			if attr, ok := content.Attributes["allow_null"]; ok {
-				valDiags := gohcl.DecodeExpression(attr.Expr, nil, &param.AllowNull)
 				diags = append(diags, valDiags...)
 			}
 
@@ -211,12 +198,13 @@ func (fn *Function) Compile(w *workgraph.Worker, libScope *symbolScope) (functio
 
 	decodeParam := func(param FunctionParameter) (function.Parameter, hcl.Diagnostics) {
 		fnp := function.Parameter{
-			Name:         param.Name,
-			Description:  param.Description,
-			Type:         cty.DynamicPseudoType,
-			AllowNull:    param.AllowNull,
-			AllowUnknown: param.AllowUnknown,
-			AllowMarked:  true,
+			Name:             param.Name,
+			Description:      param.Description,
+			Type:             cty.DynamicPseudoType,
+			AllowNull:        true,
+			AllowUnknown:     true,
+			AllowMarked:      true,
+			AllowDynamicType: true,
 		}
 
 		validations[fnp.Name] = param.Validations
@@ -364,8 +352,6 @@ var functionParameterSchema = &hcl.BodySchema{
 		{Name: "type"},
 		{Name: "description"},
 		{Name: "variadic"},
-		{Name: "allow_null"},
-		{Name: "allow_unknown"},
 	},
 	Blocks: []hcl.BlockHeaderSchema{
 		{Type: "validation"},

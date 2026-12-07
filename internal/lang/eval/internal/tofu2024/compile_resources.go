@@ -8,6 +8,7 @@ package tofu2024
 import (
 	"context"
 	"fmt"
+	"iter"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -198,6 +199,14 @@ func compileModuleInstanceResource(
 		}
 	}
 
+	var nestedCheckAddr *addrs.AbsCheck
+	if config.Container != nil {
+		check, ok := config.Container.(*configs.Check)
+		if ok {
+			nestedCheckAddr = new(check.Addr().Absolute(moduleInstanceAddr))
+		}
+	}
+
 	if diags.HasErrors() {
 		configEvalable = exprs.ForcedErrorEvalable(diags, tfdiags.SourceRangeFromHCL(config.TypeRange))
 	}
@@ -374,6 +383,24 @@ func compileModuleInstanceResource(
 				CreateProvisioners:        provisionerConfigs,
 				IgnoreChangesPaths:        ignoreChanges,
 				ReplaceTriggeredBy:        replaceTriggeredBy,
+				NestedCheckAddr:           nestedCheckAddr,
+
+				Preconditions: func(ctx context.Context, self cty.Value) iter.Seq[*configgraph.CheckRule] {
+					condScope := selfScope(
+						localScope,
+						configgraph.WithoutResourceInstanceDependency(self, instAddr),
+						instAddr.Resource.Resource.Type, instAddr.Resource.Resource.Name,
+					)
+					return compileCheckRules(config.Preconditions, condScope)
+				},
+				Postconditions: func(ctx context.Context, self cty.Value) iter.Seq[*configgraph.CheckRule] {
+					condScope := selfScope(
+						localScope,
+						configgraph.WithoutResourceInstanceDependency(self, instAddr),
+						instAddr.Resource.Resource.Type, instAddr.Resource.Resource.Name,
+					)
+					return compileCheckRules(config.Postconditions, condScope)
+				},
 			}
 			// Again the [ResourceInstance] implementation will call back
 			// through this object so we can help it interact with the
@@ -412,6 +439,8 @@ func compileModuleInstanceResource(
 			}
 			return provisionerConfigs
 		},
+
+		NestedCheckAddr: nestedCheckAddr,
 	}
 	return resourceAddr, ret
 }

@@ -10,6 +10,12 @@ UPGRADE NOTES:
 
     Third parties may continue to offer their own OpenTofu builds targeting platforms that we don't officially support. This only affects the official packages published directly by the OpenTofu project in this repository's release artifacts.
 
+- Official builds for macOS on Intel CPUs are ending. v1.14 is the last release series that will include them. ([#4743](https://github.com/opentofu/opentofu/issues/4743))
+
+    If you use the official OpenTofu packages on an Intel Mac, plan to move to macOS on Apple Silicon (`darwin_arm64`) or to another OS that still supports Intel CPUs, such as Linux, before upgrading past the v1.14 series.
+
+    Third parties may continue to offer their own OpenTofu builds targeting platforms that we don't officially support. This only affects the official packages published directly by the OpenTofu project in this repository's release artifacts.
+
 - `provider_meta` blocks in `terraform` blocks are now just silently ignored by OpenTofu, behaving as if they were not declared at all. ([#4600](https://github.com/opentofu/opentofu/pull/4600))
 
 ENHANCEMENTS:
@@ -23,11 +29,18 @@ ENHANCEMENTS:
 - The `tofu` cli will now read `*.tfrc` file to load its configuration from system standard directories. ([#4624](https://github.com/opentofu/opentofu/pull/4624))
 - `override_data`/`override_resource` blocks may override non-computed fields in tofu test. ([#4777](https://github.com/opentofu/opentofu/pull/4777))
 - `tofu version` now includes the list of modules and their versions. ([#3270](https://github.com/opentofu/opentofu/issues/3270))
+- Large multiline string diffing in the UI is now much more efficient. ([#4906](https://github.com/opentofu/opentofu/pull/4906))
 
 BUG FIXES:
 
+- When using `moved` to migrate objects from one resource type to another, OpenTofu no longer fails when the source or destination resource type has a "resource identity" schema. ([#4712](https://github.com/opentofu/opentofu/issues/4712))
 - `tofu fmt`: Fixed wrong resolution of paths when the working directory is a symlink; output now shows absolute file paths instead of giving error `Invalid file or directory path`. ([#3879](https://github.com/opentofu/opentofu/issues/3879))
 - OpenTelemetry tracing support now honors the standard OpenTelemetry environment variable `OTEL_RESOURCE_ATTRIBUTES` for specifying arbitrary additional resource attribute values to be added to traces. Previously we only supported `OTEL_SERVICE_NAME` for overriding the `service.name` attribute. ([#4621](https://github.com/opentofu/opentofu/issues/4621))
+- Locals in overridden modules are not evaluated anymore during `tofu test`. ([#4898](https://github.com/opentofu/opentofu/pull/4898))
+
+BREAKING CHANGES:
+
+- `ssh` connection for provisioners now uses `bastion_host_key` correctly instead of using the `host_key` as it did before. ([#4845](https://github.com/opentofu/opentofu/pull/4845))
 
 ## Previous Releases
 

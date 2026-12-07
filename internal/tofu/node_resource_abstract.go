@@ -629,24 +629,21 @@ func (n *NodeAbstractResourceInstance) readResourceInstanceState(ctx context.Con
 	prevAddr := n.prevRunAddr(evalCtx)
 	providerAddr, prevProviderAddr := n.getResourceProviderAddrs(evalCtx, addr)
 	transformArgs := stateTransformArgs{
-		currentAddr:          addr,
-		currentProviderAddr:  providerAddr,
-		prevAddr:             prevAddr,
-		prevProviderAddr:     prevProviderAddr,
-		provider:             provider,
-		objectSrc:            src,
-		currentSchema:        schema.Block,
-		currentSchemaVersion: currentVersion,
+		currentAddr:                  addr,
+		currentProviderAddr:          providerAddr,
+		prevAddr:                     prevAddr,
+		prevProviderAddr:             prevProviderAddr,
+		provider:                     provider,
+		objectSrc:                    src,
+		currentSchema:                schema.Block,
+		currentSchemaVersion:         currentVersion,
+		currentIdentitySchema:        schema.IdentitySchema,
+		currentIdentitySchemaVersion: uint64(schema.IdentitySchemaVersion),
 	}
 	if evalCtx.MoveResults().AddrMovedExplicit(addr) && isResourceMovedToDifferentType(addr, prevAddr, providerAddr, prevProviderAddr) {
 		src, diags = moveResourceState(transformArgs)
 	} else {
 		src, diags = upgradeResourceState(transformArgs)
-	}
-
-	// Upgrade identity if needed
-	if src != nil && src.IdentityJSON != nil {
-		src, diags = upgradeResourceIdentity(ctx, addr, src, provider, prevProviderAddr, providerSchema, diags)
 	}
 
 	if n.Config != nil {
@@ -666,12 +663,16 @@ func (n *NodeAbstractResourceInstance) readResourceInstanceState(ctx context.Con
 
 func (n *NodeAbstractResourceInstance) getResourceProviderAddrs(evalCtx EvalContext, addr addrs.AbsResourceInstance) (addrs.Provider, addrs.Provider) {
 	// temporarily set prevProviderAddr to the current one,
-	// and use it if prevRunState is not set in this context
+	// and use it if providerInState is not set in this context
 	providerAddr := n.Provider()
 	prevProviderAddr := providerAddr
-	prevRunState := evalCtx.PrevRunState()
-	if prevRunState != nil {
-		prevProviderAddr = prevRunState.ResourceProvider(addr.AffectedAbsResource()).Provider
+	if n.providerInState.Type != "" {
+		// We can't use storeProviderConfig (updated during DynamicExpand before we hit here) or
+		// PrevRunState (updated during readState move path, which calls this per instance)
+		//
+		// We previously used PrevRunState, but it resulted in race conditions
+		// https://github.com/opentofu/opentofu/issues/4880
+		prevProviderAddr = n.providerInState
 	}
 	return providerAddr, prevProviderAddr
 }
@@ -708,24 +709,21 @@ func (n *NodeAbstractResourceInstance) readResourceInstanceStateDeposed(ctx cont
 	prevAddr := n.prevRunAddr(evalCtx)
 	providerAddr, prevProviderAddr := n.getResourceProviderAddrs(evalCtx, addr)
 	transformArgs := stateTransformArgs{
-		currentAddr:          addr,
-		currentProviderAddr:  providerAddr,
-		prevAddr:             prevAddr,
-		prevProviderAddr:     prevProviderAddr,
-		provider:             provider,
-		objectSrc:            src,
-		currentSchema:        schema.Block,
-		currentSchemaVersion: currentVersion,
+		currentAddr:                  addr,
+		currentProviderAddr:          providerAddr,
+		prevAddr:                     prevAddr,
+		prevProviderAddr:             prevProviderAddr,
+		provider:                     provider,
+		objectSrc:                    src,
+		currentSchema:                schema.Block,
+		currentSchemaVersion:         currentVersion,
+		currentIdentitySchema:        schema.IdentitySchema,
+		currentIdentitySchemaVersion: uint64(schema.IdentitySchemaVersion),
 	}
 	if evalCtx.MoveResults().AddrMovedExplicit(addr) && isResourceMovedToDifferentType(addr, prevAddr, providerAddr, prevProviderAddr) {
 		src, diags = moveResourceState(transformArgs)
 	} else {
 		src, diags = upgradeResourceState(transformArgs)
-	}
-
-	// Upgrade identity if needed
-	if src != nil && src.IdentityJSON != nil {
-		src, diags = upgradeResourceIdentity(ctx, addr, src, provider, prevProviderAddr, providerSchema, diags)
 	}
 
 	if n.Config != nil {

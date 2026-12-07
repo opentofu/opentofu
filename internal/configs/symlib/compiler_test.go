@@ -17,6 +17,7 @@ import (
 	"github.com/hashicorp/hcl/v2/ext/typeexpr"
 	"github.com/hashicorp/hcl/v2/gohcl"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/zclconf/go-cty-debug/ctydebug"
 	ctyyaml "github.com/zclconf/go-cty-yaml"
 	"github.com/zclconf/go-cty/cty"
 	"github.com/zclconf/go-cty/cty/function"
@@ -470,29 +471,6 @@ typedef "customexp" {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Parse files into "directory" structure
-			files := map[string][]*SymbolFile{}
-			for path, contents := range tc.files {
-				parts := strings.Split(path, "/")
-				fileName := parts[len(parts)-1]
-				dir := strings.Join(parts[:len(parts)-1], "/") + "/"
-
-				parsed, diags := hclsyntax.ParseConfig([]byte(contents), fileName, hcl.InitialPos)
-				assertNoDiags(t, diags)
-
-				sFile, diags := LoadSymbolFile(parsed.Body)
-				assertNoDiags(t, diags)
-
-				files[dir] = append(files[dir], sFile)
-			}
-
-			var loader Loader
-			loader = func(call *SymbolCall) (*Library, hcl.Diagnostics) {
-				var source string
-				diags := gohcl.DecodeExpression(call.Source, nil, &source)
-				assertNoDiags(t, diags)
-				return CompileLibrary(files[source], loader, testCtyFuncs)
-			}
 			lib, diags := testCompile(tc.files)
 			assertNoDiags(t, diags)
 			tc.assert(t, lib)
@@ -613,31 +591,155 @@ values { foo = symbols::foo() }`},
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Parse files into "directory" structure
-			files := map[string][]*SymbolFile{}
-			for path, contents := range tc.files {
-				parts := strings.Split(path, "/")
-				fileName := parts[len(parts)-1]
-				dir := strings.Join(parts[:len(parts)-1], "/") + "/"
-
-				parsed, diags := hclsyntax.ParseConfig([]byte(contents), fileName, hcl.InitialPos)
-				assertNoDiags(t, diags)
-
-				sFile, diags := LoadSymbolFile(parsed.Body)
-				assertNoDiags(t, diags)
-
-				files[dir] = append(files[dir], sFile)
-			}
-
-			var loader Loader
-			loader = func(call *SymbolCall) (*Library, hcl.Diagnostics) {
-				var source string
-				diags := gohcl.DecodeExpression(call.Source, nil, &source)
-				assertNoDiags(t, diags)
-				return CompileLibrary(files[source], loader, testCtyFuncs)
-			}
 			_, diags := testCompile(tc.files)
 			tc.assert(t, diags)
+		})
+	}
+}
+
+// TestMissingTypeConversion ensures that different type missing scenarios don't
+// cause panics and correctly return diagnostics
+func TestMissingTypeConversion(t *testing.T) {
+	testFiles := map[string]string{"./contents.sym.hcl": `typedef "foo" { type = symbols::bar() } `}
+	lib, diags := testCompile(testFiles)
+	if !diags.HasErrors() {
+		t.Error("Expected errors")
+	}
+	table := Table{"lib": lib}
+
+	cases := []struct {
+		name  string
+		tname string
+	}{{
+		name:  "missing dependent type",
+		tname: "symbols::lib::foo()",
+	}, {
+		name:  "missing type",
+		tname: "symbols::lib::undef()",
+	}, {
+		name:  "missing library",
+		tname: "symbols::missing::ty()",
+	}}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				err := recover()
+				if err != nil {
+					t.Fatal("unexpected panic", err)
+				}
+			}()
+			typeCtx := table.TypeContext()
+
+			expr, diags := hclsyntax.ParseExpression([]byte("object({a = optional(symbols::bar::foo(), 5)})"), "", hcl.InitialPos)
+			if diags.HasErrors() {
+				t.Error("Expected no errors")
+			}
+
+			_, _, diags = typeCtx.TypeConstraintWithDefaults(expr)
+			if !diags.HasErrors() {
+				t.Error("Expected errors")
+			}
+		})
+	}
+}
+
+// https://github.com/opentofu/opentofu/issues/4630
+func TestDynamicTypeFunctionParams(t *testing.T) {
+	cases := []struct {
+		name     string
+		file     string
+		params   []cty.Value
+		expected cty.Value
+	}{{
+		name: "no type specified",
+		file: `function "test" {
+			parameter "a" {}
+			return = 10
+		}`,
+		params:   []cty.Value{cty.DynamicVal},
+		expected: cty.NumberIntVal(10),
+	}, {
+		name: "any type specified",
+		file: `function "test" {
+			parameter "a" { type = any }
+			return = 10
+		}`,
+		params:   []cty.Value{cty.DynamicVal},
+		expected: cty.NumberIntVal(10),
+	}, {
+		name: "variadic no type specified",
+		file: `function "test" {
+			parameter "a" { variadic = true }
+			return = 10
+		}`,
+		params:   []cty.Value{cty.DynamicVal},
+		expected: cty.NumberIntVal(10),
+	}, {
+		name: "variadic any type specified",
+		file: `function "test" {
+			parameter "a" {
+				type = any
+				variadic = true
+			}
+			return = 10
+		}`,
+		params:   []cty.Value{cty.DynamicVal},
+		expected: cty.NumberIntVal(10),
+	}, {
+		name: "no type specified passthrough",
+		file: `function "test" {
+			parameter "a" {}
+			return = param.a
+		}`,
+		params:   []cty.Value{cty.DynamicVal},
+		expected: cty.DynamicVal,
+	}, {
+		name: "any type specified passthrough",
+		file: `function "test" {
+			parameter "a" { type = any }
+			return = param.a
+		}`,
+		params:   []cty.Value{cty.DynamicVal},
+		expected: cty.DynamicVal,
+	}, {
+		name: "variadic no type specified passthrough",
+		file: `function "test" {
+			parameter "a" { variadic = true }
+			return = param.a
+		}`,
+		params:   []cty.Value{cty.DynamicVal, cty.NumberIntVal(10)},
+		expected: cty.ListVal([]cty.Value{cty.DynamicVal, cty.NumberIntVal(10)}),
+	}, {
+		name: "variadic any type specified passthrough",
+		file: `function "test" {
+			parameter "a" {
+				type = any
+				variadic = true
+			}
+			return = param.a
+		}`,
+		params:   []cty.Value{cty.DynamicVal, cty.NumberIntVal(10)},
+		expected: cty.ListVal([]cty.Value{cty.DynamicVal, cty.NumberIntVal(10)}),
+	}}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			lib, diags := testCompile(map[string]string{"./file.sym.hcl": tc.file})
+			if diags.HasErrors() {
+				t.Fatal(diags.Error())
+			}
+			fn, ok := lib.functions["test"]
+			if !ok {
+				t.Fatal("Missing test function")
+			}
+			val, err := fn.Call(tc.params)
+			if err != nil {
+				t.Fatal(err.Error())
+			}
+			if diff := cmp.Diff(tc.expected, val, ctydebug.CmpOptions); diff != "" {
+				t.Errorf("Expected %s, got %s\n%s", tc.expected.GoString(), val.GoString(), diff)
+			}
 		})
 	}
 }
