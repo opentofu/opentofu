@@ -12,6 +12,7 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
+	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/states"
 	"github.com/opentofu/opentofu/internal/tfdiags"
@@ -115,13 +116,14 @@ func (dt *DataResourceType) Read(ctx context.Context, req *DataResourceReadReque
 		newVal = cty.UnknownAsNull(newVal)
 	}
 
+	newVal = newVal.MarkWithPaths(marks.CombinePathValueMarks(
+		pvm,
+		schema.Block.ValueMarks(newVal, nil, nil),
+	))
+
 	out = &DataResourceReadResponse{
 		Result: newVal,
 		Status: states.ObjectReady,
-	}
-
-	if len(pvm) > 0 {
-		out.Result = newVal.MarkWithPaths(pvm)
 	}
 
 	return out, diags

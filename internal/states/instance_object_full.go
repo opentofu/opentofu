@@ -78,6 +78,31 @@ func EncodeResourceInstanceObjectFull(obj *ResourceInstanceObjectFull, ty, iTy c
 	return mapResourceInstanceObjectReprValue(obj, vSrc, iSrc), nil
 }
 
+func FilterEncodableMarks(pvms []cty.PathValueMarks) []cty.PathValueMarks {
+	var pvmsFiltered []cty.PathValueMarks
+	for _, pvm := range pvms {
+		filteredPathMarks := cty.ValueMarks{}
+		for mark := range pvm.Marks {
+			switch {
+			case mark == marks.Sensitive:
+				break
+			case marks.IsDeprecation(mark):
+				break
+			default:
+				continue
+			}
+			filteredPathMarks[mark] = struct{}{}
+		}
+		if len(filteredPathMarks) > 0 {
+			pvmsFiltered = append(pvmsFiltered, cty.PathValueMarks{
+				Path:  pvm.Path,
+				Marks: filteredPathMarks,
+			})
+		}
+	}
+	return pvmsFiltered
+}
+
 // ResourceInstanceObjectFull returns a snapshot of the instance object of
 // the given instance address and deposed key, or nil if no such object is
 // tracked.
@@ -412,29 +437,28 @@ type ValueJSONWithMetadata struct {
 	SensitivePaths []cty.Path
 }
 
+func (vj ValueJSONWithMetadata) ValueMarks() []cty.PathValueMarks {
+	var pvms []cty.PathValueMarks
+	if len(vj.SensitivePaths) == 0 {
+		return pvms
+	}
+
+	marks := cty.NewValueMarks(marks.Sensitive)
+	for _, path := range vj.SensitivePaths {
+		pvms = append(pvms, cty.PathValueMarks{
+			Path:  path,
+			Marks: marks,
+		})
+	}
+	return pvms
+}
+
 func (vj ValueJSONWithMetadata) Decode(ty cty.Type) (cty.Value, error) {
 	unmarkedV, err := ctyjson.Unmarshal(vj.ValueJSON, ty)
 	if err != nil {
 		return cty.NilVal, err
 	}
-	if len(vj.SensitivePaths) == 0 {
-		// If we don't have any marks to apply then we can skip a recursive
-		// walk dealing with those.
-		return unmarkedV, nil
-	}
-	// The following is O(Npaths*Nmarks), but Npaths is usually small for
-	// typical resource types, and Nmarks should never be greater than Npaths
-	// in a canonical representation (since paths that don't exist cannot
-	// be marked), so it isn't worth the cost of trying to do something
-	// cleverer.
-	return cty.Transform(unmarkedV, func(path cty.Path, pathV cty.Value) (cty.Value, error) {
-		for _, sensitivePath := range vj.SensitivePaths {
-			if sensitivePath.Equals(path) {
-				return pathV.Mark(marks.Sensitive), nil
-			}
-		}
-		return pathV, nil
-	})
+	return unmarkedV.MarkWithPaths(vj.ValueMarks()), nil
 }
 
 func EncodeValueJSONWithMetadata(v cty.Value, ty cty.Type) (ValueJSONWithMetadata, error) {

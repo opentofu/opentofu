@@ -262,11 +262,12 @@ func TestCompileModuleInstanceOutputValues(t *testing.T) {
 		}),
 	})
 	moduleInstAddr := addrs.RootModuleInstance.Child("foo", addrs.NoKey)
-	extraMarks := cty.NewValueMarks("extra") // all result values should be annotated with these
+	extraMark := configgraph.NewResourceInstanceMark(nil)
+	extraMarks := cty.NewValueMarks(extraMark) // all result values should be annotated with these
 	wantValues := map[string]cty.Value{
-		"literal":    cty.StringVal("literal value").Mark("extra"),
-		"reference":  cty.StringVal("value of a").Mark("extra"),
-		"depends_on": cty.StringVal("depends_on value").Mark(stubResourceInstMark).Mark("extra"),
+		"literal":    cty.StringVal("literal value").Mark(extraMark),
+		"reference":  cty.StringVal("value of a").Mark(extraMark),
+		"depends_on": cty.StringVal("depends_on value").Mark(stubResourceInstMark).Mark(extraMark),
 	}
 
 	got := compileModuleInstanceOutputValues(t.Context(), configs, declScope, moduleInstAddr, extraMarks)

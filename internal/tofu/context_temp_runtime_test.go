@@ -82,7 +82,7 @@ var (
 	ExperimentalBugMissingResource   = ExperimentalFlag{"Bug Missing Configuration For Resource Instance", true}
 	ExperimentalBugResourceReadNull  = ExperimentalFlag{"Bug Read Resource Deleted", true}
 	ExperimentalBugDataResource      = ExperimentalFlag{"Bug Data Resource", true}
-	ExperimentalBugResourceMarks     = ExperimentalFlag{"Bug Not Transferring Marks from Resource Instance Config Value to Final Value", false}
+	ExperimentalBugResourceMarks     = ExperimentalFlag{"Bug Not Transferring Marks from Resource Instance Config Value to Final Value", true}
 	ExperimentalBugTaintOnCreateFail = ExperimentalFlag{"Bug Not Tainted When Create Fails", true}
 	ExperimentalBugProviderPrivate   = ExperimentalFlag{"Bug Provider Private Data Not Preserved", true}
 	ExperimentalBugCircularReference = ExperimentalFlag{"Bug Circular Reference", true}
@@ -121,7 +121,7 @@ var (
 	ExperimentalFeatureTarget          = ExperimentalFlag{"Missing Targeting", true}
 	ExperimentalFeatureVarCondition    = ExperimentalFlag{"Missing Variable Condiitions", true}
 	ExperimentalFeaturePlannedState    = ExperimentalFlag{"Missing Planned State", false}
-	ExperimentalFeatureSensitivity     = ExperimentalFlag{"Missing Sensitivity Handling", false}
+	ExperimentalFeatureSensitivity     = ExperimentalFlag{"Missing Sensitivity Handling", true}
 	ExperimentalFeatureSelfReference   = ExperimentalFlag{"Missing Self Reference", false}
 	ExperimentalFeatureTaint           = ExperimentalFlag{"Missing Taint", true}
 	ExperimentalFeatureErrorHandling   = ExperimentalFlag{"Missing Error Handling", false}

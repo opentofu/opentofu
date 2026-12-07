@@ -139,6 +139,13 @@ func (d *dependsOnValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnos
 		maps.Copy(marks, moreMarks)
 	}
 
+	// Preserve only the dependency and the evaluation error marks.
+	isEvalError := marks.Has(exprs.EvalError)
+	configgraph.RemoveNonDependencyMarks(marks)
+	if isEvalError {
+		marks[exprs.EvalError] = struct{}{}
+	}
+
 	// The caller is expected to discard everything except the marks from our
 	// result and so we'll just return a null value carrying the marks.
 	return cty.NullVal(cty.DynamicPseudoType).WithMarks(marks), diags

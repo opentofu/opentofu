@@ -172,6 +172,7 @@ func IsDependencyMark(mark any) bool {
 	// are considered to be "dependency-related".
 	_, okRI := mark.(ResourceInstanceMark)
 	_, okPC := mark.(objchange.PendingChange)
+	// TODO Do we care about drift marks here?
 	return okRI || okPC
 }
 
