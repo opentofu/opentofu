@@ -7,6 +7,7 @@ BUG FIXES:
 - Fix race condition in cross-provider resource moves when multiple instances are present. ([#4910](https://github.com/opentofu/opentofu/pull/4910))
 - Properly handle retry error handling race condition in s3 native locking. ([#4911](https://github.com/opentofu/opentofu/pull/4911))
 - Added warning when identities are present in resource moves as they are not yet supported. ([#4921](https://github.com/opentofu/opentofu/pull/4920))
+- `oss` authentication has been updated; newly-created buckets on Alibaba Cloud are supported.
 
 ## 1.13.12
 
