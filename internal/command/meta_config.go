@@ -116,35 +116,41 @@ func (m *Meta) rootModuleCall(ctx context.Context, rootDir string) (configs.Stat
 		diags = diags.Append(err)
 	}
 
-	call := configs.NewStaticModuleCall(addrs.RootModule, hcl.Range{}, func(variable *configs.Variable) (cty.Value, hcl.Diagnostics) {
-		name := variable.Name
-		v, ok := variables[name]
-		if !ok {
-			if variable.Required() {
-				// User prompts are best efforts, so we accept the input here
-				// and rely on downstream checks to validate it
-				rawVal, err := m.getInput(ctx, variable)
-				if err != nil {
-					return cty.NilVal, hcl.Diagnostics{&hcl.Diagnostic{
-						Severity: hcl.DiagError,
-						Summary:  fmt.Sprintf("Failed to request input from user for variable var.%s", variable.Name),
-						Subject:  variable.DeclRange.Ptr(),
-					}}
+	call := configs.NewStaticModuleCall(
+		addrs.RootModule,
+		hcl.Range{},
+		func(variable *configs.Variable) (cty.Value, hcl.Diagnostics) {
+			name := variable.Name
+			v, ok := variables[name]
+			if !ok {
+				if variable.Required() {
+					// User prompts are best efforts, so we accept the input here
+					// and rely on downstream checks to validate it
+					rawVal, err := m.getInput(ctx, variable)
+					if err != nil {
+						return cty.NilVal, hcl.Diagnostics{&hcl.Diagnostic{
+							Severity: hcl.DiagError,
+							Summary:  fmt.Sprintf("Failed to request input from user for variable var.%s", variable.Name),
+							Subject:  variable.DeclRange.Ptr(),
+						}}
+					}
+					v = unparsedVariableValueString{
+						str:        rawVal,
+						name:       name,
+						sourceType: tofu.ValueFromInput,
+					}
+					m.updateInputVariableCache(name, v)
+				} else {
+					return variable.Default, nil
 				}
-				v = unparsedVariableValueString{
-					str:        rawVal,
-					name:       name,
-					sourceType: tofu.ValueFromInput,
-				}
-				m.updateInputVariableCache(name, v)
-			} else {
-				return variable.Default, nil
 			}
-		}
 
-		parsed, parsedDiags := v.ParseVariableValue(variable.ParsingMode)
-		return parsed.Value, parsedDiags.ToHCL()
-	}, rootDir, workspace)
+			parsed, parsedDiags := v.ParseVariableValue(variable.ParsingMode)
+			return parsed.Value, parsedDiags.ToHCL()
+		},
+		rootDir,
+		workspace,
+	)
 	m.rootModuleCallCache = &call
 	return call, diags
 }

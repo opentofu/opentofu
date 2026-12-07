@@ -8,6 +8,7 @@ package configload
 import (
 	"context"
 	"fmt"
+	"os"
 
 	version "github.com/hashicorp/go-version"
 	"github.com/hashicorp/hcl/v2"
@@ -28,7 +29,10 @@ import (
 // LoadConfig performs the basic syntax and uniqueness validations that are
 // required to process the individual modules
 func (l *loader) LoadConfig(ctx context.Context, rootDir string, call configs.StaticModuleCall) (*configs.Config, hcl.Diagnostics) {
-	config, diags := l.parser.LoadConfigDir(rootDir)
+	// pkgRoot is always nil here because LoadConfig loads the root module,
+	// and the root module is never considered to belong to a remote module
+	// package.
+	config, diags := l.parser.LoadConfigDir(rootDir, nil)
 	return l.loadConfig(ctx, config, call, diags)
 }
 
@@ -129,7 +133,28 @@ func (l *loader) moduleWalkerLoad(ctx context.Context, req *configs.ModuleReques
 		return nil, nil, diags
 	}
 
-	mod, mDiags := l.parser.LoadConfigDir(record.Dir)
+	var pkgRoot *os.Root
+	if pkgRootDir := l.modules.modulePackageRoot(record.Dir); pkgRootDir != "" {
+		// This module belongs to a remotely-sourced package and therefore
+		// we must provide an [os.Root] that only permits access to files
+		// inside our cache of that package.
+		var err error
+		pkgRoot, err = os.OpenRoot(pkgRootDir)
+		if err != nil {
+			// In this case we've just detected early that the module package
+			// isn't in the cache, perhaps because someone manually deleted it.
+			return nil, nil, hcl.Diagnostics{
+				{
+					Severity: hcl.DiagError,
+					Summary:  "Module not installed",
+					Detail:   fmt.Sprintf("This module's local cache directory %s could not be read. Run \"tofu init\" to install all modules required by this configuration.", record.Dir),
+					Subject:  &req.CallRange,
+				},
+			}
+		}
+	}
+
+	mod, mDiags := l.parser.LoadConfigDir(record.Dir, pkgRoot)
 	diags = append(diags, mDiags...)
 	if mod == nil {
 		// nil specifically indicates that the directory does not exist or

@@ -96,7 +96,7 @@ resource "foo" "bar" {}
 	dummyIdentifier := StaticIdentifier{Subject: "local.test"}
 
 	t.Run("Empty Eval", func(t *testing.T) {
-		mod, _ := NewModule([]*File{file}, nil, "dir", SelectiveLoadAll)
+		mod, _ := NewModule([]*File{file}, nil, "dir", nil, SelectiveLoadAll)
 		_ = mod.Finalize(symlib.EmptyTable, RootModuleCallForTesting())
 		emptyEval := StaticEvaluator{}
 
@@ -120,7 +120,7 @@ resource "foo" "bar" {}
 	})
 
 	t.Run("Simple static cases", func(t *testing.T) {
-		mod, _ := NewModule([]*File{file}, nil, "dir", SelectiveLoadAll)
+		mod, _ := NewModule([]*File{file}, nil, "dir", nil, SelectiveLoadAll)
 		_ = mod.Finalize(symlib.EmptyTable, RootModuleCallForTesting())
 		eval := NewStaticEvaluator(mod, nil, RootModuleCallForTesting())
 
@@ -158,7 +158,7 @@ resource "foo" "bar" {}
 			}
 			return v.Default, nil
 		}, "<testing>", "")
-		mod, _ := NewModule([]*File{file}, nil, "dir", SelectiveLoadAll)
+		mod, _ := NewModule([]*File{file}, nil, "dir", nil, SelectiveLoadAll)
 		_ = mod.Finalize(symlib.EmptyTable, call)
 		eval := NewStaticEvaluator(mod, nil, call)
 
@@ -185,7 +185,7 @@ resource "foo" "bar" {}
 	})
 
 	t.Run("Bad References", func(t *testing.T) {
-		mod, _ := NewModule([]*File{file}, nil, "dir", SelectiveLoadAll)
+		mod, _ := NewModule([]*File{file}, nil, "dir", nil, SelectiveLoadAll)
 		_ = mod.Finalize(symlib.EmptyTable, RootModuleCallForTesting())
 		eval := NewStaticEvaluator(mod, nil, RootModuleCallForTesting())
 
@@ -206,7 +206,7 @@ resource "foo" "bar" {}
 	})
 
 	t.Run("Circular References", func(t *testing.T) {
-		mod, _ := NewModule([]*File{file}, nil, "dir", SelectiveLoadAll)
+		mod, _ := NewModule([]*File{file}, nil, "dir", nil, SelectiveLoadAll)
 		_ = mod.Finalize(symlib.EmptyTable, RootModuleCallForTesting())
 		eval := NewStaticEvaluator(mod, nil, RootModuleCallForTesting())
 
@@ -244,7 +244,7 @@ resource "foo" "bar" {}
 				Subject:  v.DeclRange.Ptr(),
 			}}
 		}, "<testing>", "")
-		mod, _ := NewModule([]*File{file}, nil, "dir", SelectiveLoadAll)
+		mod, _ := NewModule([]*File{file}, nil, "dir", nil, SelectiveLoadAll)
 		_ = mod.Finalize(symlib.EmptyTable, call)
 		eval := NewStaticEvaluator(mod, nil, call)
 
@@ -259,7 +259,7 @@ resource "foo" "bar" {}
 	})
 
 	t.Run("Missing References", func(t *testing.T) {
-		mod, _ := NewModule([]*File{file}, nil, "dir", SelectiveLoadAll)
+		mod, _ := NewModule([]*File{file}, nil, "dir", nil, SelectiveLoadAll)
 		_ = mod.Finalize(symlib.EmptyTable, RootModuleCallForTesting())
 		eval := NewStaticEvaluator(mod, nil, RootModuleCallForTesting())
 
@@ -281,7 +281,7 @@ resource "foo" "bar" {}
 
 	t.Run("Workspace", func(t *testing.T) {
 		call := NewStaticModuleCall(nil, hcl.Range{}, nil, "<testing>", "my-workspace")
-		mod, _ := NewModule([]*File{file}, nil, "dir", SelectiveLoadAll)
+		mod, _ := NewModule([]*File{file}, nil, "dir", nil, SelectiveLoadAll)
 		_ = mod.Finalize(symlib.EmptyTable, call)
 		eval := NewStaticEvaluator(mod, nil, call)
 
@@ -295,7 +295,7 @@ resource "foo" "bar" {}
 	})
 
 	t.Run("Functions", func(t *testing.T) {
-		mod, _ := NewModule([]*File{file}, nil, "dir", SelectiveLoadAll)
+		mod, _ := NewModule([]*File{file}, nil, "dir", nil, SelectiveLoadAll)
 		_ = mod.Finalize(symlib.EmptyTable, RootModuleCallForTesting())
 		eval := NewStaticEvaluator(mod, nil, RootModuleCallForTesting())
 
@@ -321,7 +321,7 @@ func TestStaticEvaluator_DecodeExpression(t *testing.T) {
 	if fileDiags.HasErrors() {
 		t.Fatal(fileDiags)
 	}
-	mod, _ := NewModule([]*File{file}, nil, "dir", SelectiveLoadAll)
+	mod, _ := NewModule([]*File{file}, nil, "dir", nil, SelectiveLoadAll)
 	_ = mod.Finalize(symlib.EmptyTable, RootModuleCallForTesting())
 	mod.Locals["my_ephemeral_local"] = &Local{
 		Name:      "my_ephemeral_local",
@@ -454,7 +454,7 @@ terraform {
 					return v.Default, nil
 				},
 			}
-			mod, _ := NewModule([]*File{file}, nil, "dir", SelectiveLoadAll)
+			mod, _ := NewModule([]*File{file}, nil, "dir", nil, SelectiveLoadAll)
 			_ = mod.Finalize(symlib.EmptyTable, modCall)
 
 			_, diags := mod.Backend.Hash(t.Context(), schema)

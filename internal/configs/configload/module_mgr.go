@@ -8,6 +8,7 @@ package configload
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/afero"
 
@@ -55,4 +56,57 @@ func (m *moduleMgr) readModuleManifestSnapshot() error {
 
 	m.manifest, err = modsdir.ReadManifestSnapshot(r)
 	return err
+}
+
+// modulePackageRoot finds the package root directory for the module whose
+// local directory is given in moduleDir.
+//
+// If this returns an empty string, the given directory does not belong to a
+// module that was installed from a remote source and so it does not have any
+// "package root" for the sake of this function.
+//
+// For modules whose local directory is inside this module manager's own
+// installation directory -- which means that they belong to a package that
+// was fetched from a remote source -- this returns the path to the local
+// directory representing that entire package.
+func (m *moduleMgr) modulePackageRoot(moduleDir string) string {
+	// This currently works just by assuming that any directory under m.Dir
+	// is a package root, because that's the layout used by the module
+	// installer. We don't retain any additional information to do anything
+	// more dynamic than this.
+	relDir, err := filepath.Rel(m.Dir, moduleDir)
+	if err != nil {
+		// If we cannot make it relative then it's presumably in some other
+		// part of the filesystem, outside of the module package cache, and
+		// we therefore assume it's a locally-sourced module.
+		return ""
+	}
+	if !filepath.IsLocal(relDir) {
+		// This also represents that (syntactically) the directory is outside
+		// of our root, but just happens to be on the same volume and so it
+		// was possible to make it relative by including one or more ".."
+		// segments at the start.
+		return ""
+	}
+
+	// If we get here then, due to our layout convention for the module package
+	// cache directory, the first segment of relDir refers to the package root.
+	//
+	// It's okay to rely purely on path syntax here because we expect the
+	// module installer to disallow a module package to include a symlink to
+	// anywhere outside of its root, and so any symlinks that are present
+	// must refer to another location in the same package.
+	//
+	// We intentionally don't actually access the filesystem here because
+	// m.FS might be the virtual snapshot implementation which implements a
+	// sparse filesystem that has some unusual behaviors.
+	firstSep := strings.IndexRune(relDir, filepath.Separator)
+	if firstSep == -1 {
+		firstSep = len(relDir) // the entire string is the first segment
+	}
+	pkgDir := filepath.Clean(relDir[:firstSep])
+	if pkgDir == "" || pkgDir == "." {
+		return "" // if, for some reason, moduleDir exactly matches m.Dir
+	}
+	return filepath.Join(m.Dir, pkgDir)
 }
