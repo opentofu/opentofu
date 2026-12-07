@@ -285,6 +285,21 @@ type Backend struct {
 	otsTable             string
 }
 
+type credentialProvider struct {
+	accessKey, secretKey, securityToken string
+}
+
+func (c *credentialProvider) GetAccessKeyID() string     { return c.accessKey }
+func (c *credentialProvider) GetAccessKeySecret() string { return c.secretKey }
+func (c *credentialProvider) GetSecurityToken() string   { return c.securityToken }
+
+func (c *credentialProvider) GetCredentials() oss.Credentials {
+	return c
+}
+
+var _ oss.CredentialsProvider = &credentialProvider{}
+var _ oss.Credentials = &credentialProvider{}
+
 func (b *Backend) configure(ctx context.Context) error {
 	if b.ossClient != nil {
 		return nil
@@ -418,7 +433,16 @@ func (b *Backend) configure(ctx context.Context) error {
 		options = append(options, oss.Proxy(proxyUrl.String()))
 	}
 
-	client, err := oss.New(endpoint, accessKey, secretKey, options...)
+	// This provider is strictly used to sign the V4 signature in the OSS client's auth header
+	provider := &credentialProvider{
+		accessKey,
+		secretKey,
+		securityToken,
+	}
+
+	options = append(options, oss.SetCredentialsProvider(provider), oss.AuthVersion(oss.AuthV4), oss.Region(region))
+
+	client, err := oss.New(endpoint, "", "", options...)
 	b.ossClient = client
 	otsEndpoint := d.Get("tablestore_endpoint").(string)
 	if otsEndpoint != "" {

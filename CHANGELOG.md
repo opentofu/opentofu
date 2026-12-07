@@ -2,6 +2,9 @@ The v1.13.x release series is supported until **August 1 2027**.
 
 ## 1.13.13 (Unreleased)
 
+BUG FIXES:
+ - `oss` authentication has been updated; newly-created buckets on Alibaba Cloud are supported.
+
 ## 1.13.12
 
 SECURITY ADVISORIES:
