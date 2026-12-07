@@ -14,7 +14,6 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
-	"github.com/opentofu/opentofu/internal/engine/contextstop"
 	"github.com/opentofu/opentofu/internal/engine/internal/exec"
 	"github.com/opentofu/opentofu/internal/lang/eval"
 	"github.com/opentofu/opentofu/internal/lang/evalchecks"
@@ -394,9 +393,6 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 	planChangesCtx := ctx
 	if cb := tracer.StartManagedResourceInstanceObjectPlanChanges; cb != nil {
 		planChangesCtx = cb(ctx, inst.Addr.CurrentObject(), current.Value, configVal)
-	}
-	if diags.HasErrors() {
-		return ret, diags
 	}
 	planResp, planDiags := resourceType.PlanChanges(planChangesCtx, &resources.ManagedResourcePlanRequest{
 		Current:            current,
@@ -1084,10 +1080,6 @@ func processRefresh(
 	if cb := tracer.StartManagedResourceInstanceObjectRefresh; cb != nil {
 		refreshCtx = cb(ctx, addr, prevValueForTracing)
 	}
-	diags = diags.Append(contextstop.CheckStop(refreshCtx))
-	if diags.HasErrors() {
-		return nil, nil, diags
-	}
 
 	prevState, moreDiags := resourceType.RefreshState(refreshCtx, prevState, addr)
 	diags = diags.Append(moreDiags)
@@ -1098,7 +1090,6 @@ func processRefresh(
 	if cb := tracer.EndManagedResourceInstanceObjectRefresh; cb != nil {
 		cb(refreshCtx, addr, prevValueForTracing, prevState.Value, diags)
 	}
-	diags = diags.Append(contextstop.CheckStop(refreshCtx))
 
 	if prevState.Value.IsNull() {
 		// Object no longer exists
