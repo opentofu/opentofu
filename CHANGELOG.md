@@ -37,7 +37,11 @@ BUG FIXES:
 - `tofu fmt`: Fixed wrong resolution of paths when the working directory is a symlink; output now shows absolute file paths instead of giving error `Invalid file or directory path`. ([#3879](https://github.com/opentofu/opentofu/issues/3879))
 - OpenTelemetry tracing support now honors the standard OpenTelemetry environment variable `OTEL_RESOURCE_ATTRIBUTES` for specifying arbitrary additional resource attribute values to be added to traces. Previously we only supported `OTEL_SERVICE_NAME` for overriding the `service.name` attribute. ([#4621](https://github.com/opentofu/opentofu/issues/4621))
 - Locals in overridden modules are not evaluated anymore during `tofu test`. ([#4898](https://github.com/opentofu/opentofu/pull/4898))
+<<<<<<< HEAD
 - `tofu test`: Fixed an issue where `locals` in an overridden module (`override_module`) were still evaluated. ([#4540](https://github.com/opentofu/opentofu/issues/4540))
+=======
+- - `tofu test` now fails and exits non-zero when resource cleanup fails. ([#4879](https://github.com/opentofu/opentofu/issues/4879))
+>>>>>>> 57f792a237 (fix: tofu test now fails and exits non-zero when resource cleanup fails.)
 
 BREAKING CHANGES:
 
