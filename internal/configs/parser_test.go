@@ -52,7 +52,7 @@ func testParser(files map[string]string) *Parser {
 func testModuleConfigFromFile(ctx context.Context, filename string) (*Config, hcl.Diagnostics) {
 	parser := NewParser(nil)
 	f, diags := parser.LoadConfigFile(filename)
-	mod, modDiags := NewModule([]*File{f}, nil, filename, SelectiveLoadAll)
+	mod, modDiags := NewModule([]*File{f}, nil, filename, nil, SelectiveLoadAll)
 	diags = append(diags, modDiags...)
 	cfg, moreDiags := BuildConfig(ctx, mod, RootModuleCallForTesting(), nil)
 	return cfg, append(diags, moreDiags...)
@@ -62,7 +62,7 @@ func testModuleConfigFromFile(ctx context.Context, filename string) (*Config, hc
 // a module and returns it. This is a helper for use in unit tests.
 func testModuleFromDir(path string) (*Module, hcl.Diagnostics) {
 	parser := NewParser(nil)
-	mod, diags := parser.LoadConfigDir(path)
+	mod, diags := parser.LoadConfigDir(path, nil)
 	diags = diags.Extend(mod.Finalize(symlib.EmptyTable, RootModuleCallForTesting()))
 	return mod, diags
 }
@@ -71,7 +71,7 @@ func testModuleFromDir(path string) (*Module, hcl.Diagnostics) {
 // module and returns its configuration. This is a helper for use in unit tests.
 func testModuleConfigFromDir(ctx context.Context, path string) (*Config, hcl.Diagnostics) {
 	parser := NewParser(nil)
-	mod, diags := parser.LoadConfigDir(path)
+	mod, diags := parser.LoadConfigDir(path, nil)
 	cfg, moreDiags := BuildConfig(ctx, mod, RootModuleCallForTesting(), nil)
 	return cfg, append(diags, moreDiags...)
 }
@@ -100,7 +100,7 @@ func testNestedModuleConfigFromDir(t *testing.T, path string) (*Config, hcl.Diag
 	t.Helper()
 
 	parser := NewParser(nil)
-	mod, diags := parser.LoadConfigDir(path)
+	mod, diags := parser.LoadConfigDir(path, nil)
 	if mod == nil {
 		t.Fatal("got nil root module; want non-nil")
 	}
@@ -129,7 +129,7 @@ func buildNestedModuleConfig(ctx context.Context, mod *Module, path string, pars
 			paths = append([]string{path}, paths...)
 			sourcePath := filepath.Join(paths...)
 
-			mod, diags := parser.LoadConfigDir(sourcePath)
+			mod, diags := parser.LoadConfigDir(sourcePath, nil)
 			version, _ := version.NewVersion(fmt.Sprintf("1.0.%d", versionI))
 			versionI++
 			return mod, version, diags

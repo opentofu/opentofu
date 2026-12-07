@@ -24,13 +24,23 @@ import (
 
 // newStaticScope creates a lang.Scope that's backed by the static view of the module represented by the StaticEvaluator
 func newStaticScope(eval *StaticEvaluator, stack0 StaticIdentifier, stack ...StaticIdentifier) *lang.Scope {
+	var pkgRoot *os.Root
+	if eval.cfg != nil {
+		// If the current module has a constrained package root then we pass it
+		// in here, which causes the filesystem-related functions to disallow
+		// access to anything not reachable from this root during early
+		// evaluation.
+		pkgRoot = eval.cfg.PackageRoot
+	}
+
 	return &lang.Scope{
-		Data:        staticScopeData{eval, append([]StaticIdentifier{stack0}, stack...)},
-		ParseRef:    addrs.ParseRef,
-		BaseDir:     ".", // Always current working directory for now. (same as Evaluator.Scope())
-		PureOnly:    false,
-		ConsoleMode: false,
-		SymbolTable: eval.table,
+		Data:           staticScopeData{eval, append([]StaticIdentifier{stack0}, stack...)},
+		ParseRef:       addrs.ParseRef,
+		BaseDir:        ".", // Always current working directory for now. (same as Evaluator.Scope())
+		FilesystemRoot: pkgRoot,
+		PureOnly:       false,
+		ConsoleMode:    false,
+		SymbolTable:    eval.table,
 	}
 }
 

@@ -24,7 +24,7 @@ import (
 
 func TestBuildConfig(t *testing.T) {
 	parser := NewParser(nil)
-	mod, diags := parser.LoadConfigDir("testdata/config-build")
+	mod, diags := parser.LoadConfigDir("testdata/config-build", nil)
 	assertNoDiagnostics(t, diags)
 	if mod == nil {
 		t.Fatal("got nil root module; want non-nil")
@@ -39,7 +39,7 @@ func TestBuildConfig(t *testing.T) {
 			// various different source address syntaxes OpenTofu supports.
 			sourcePath := filepath.Join("testdata/config-build", req.SourceAddr.String())
 
-			mod, modDiags := parser.LoadConfigDir(sourcePath)
+			mod, modDiags := parser.LoadConfigDir(sourcePath, nil)
 			version, _ := version.NewVersion(fmt.Sprintf("1.0.%d", versionI))
 			versionI++
 			return mod, version, modDiags
@@ -80,7 +80,7 @@ func TestBuildConfig(t *testing.T) {
 
 func TestBuildConfigDiags(t *testing.T) {
 	parser := NewParser(nil)
-	mod, diags := parser.LoadConfigDir("testdata/nested-errors")
+	mod, diags := parser.LoadConfigDir("testdata/nested-errors", nil)
 	assertNoDiagnostics(t, diags)
 	if mod == nil {
 		t.Fatal("got nil root module; want non-nil")
@@ -95,7 +95,7 @@ func TestBuildConfigDiags(t *testing.T) {
 			// various different source address syntaxes OpenTofu supports.
 			sourcePath := filepath.Join("testdata/nested-errors", req.SourceAddr.String())
 
-			mod, modDiags := parser.LoadConfigDir(sourcePath)
+			mod, modDiags := parser.LoadConfigDir(sourcePath, nil)
 			version, _ := version.NewVersion(fmt.Sprintf("1.0.%d", versionI))
 			versionI++
 			return mod, version, modDiags
@@ -125,7 +125,7 @@ func TestBuildConfigDiags(t *testing.T) {
 
 func TestBuildConfigChildModuleBackend(t *testing.T) {
 	parser := NewParser(nil)
-	mod, diags := parser.LoadConfigDir("testdata/nested-backend-warning")
+	mod, diags := parser.LoadConfigDir("testdata/nested-backend-warning", nil)
 	assertNoDiagnostics(t, diags)
 	if mod == nil {
 		t.Fatal("got nil root module; want non-nil")
@@ -139,7 +139,7 @@ func TestBuildConfigChildModuleBackend(t *testing.T) {
 			// various different source address syntaxes OpenTofu supports.
 			sourcePath := filepath.Join("testdata/nested-backend-warning", req.SourceAddr.String())
 
-			mod, modDiags := parser.LoadConfigDir(sourcePath)
+			mod, modDiags := parser.LoadConfigDir(sourcePath, nil)
 			version, _ := version.NewVersion("1.0.0")
 			return mod, version, modDiags
 		}, parser.LoadSymbolFilesInDir,
@@ -222,7 +222,7 @@ func TestBuildConfigInvalidModules(t *testing.T) {
 					// for simplicity, these tests will treat all source
 					// addresses as relative to the root module
 					sourcePath := filepath.Join(path, req.SourceAddr.String())
-					mod, diags := parser.LoadConfigDir(sourcePath)
+					mod, diags := parser.LoadConfigDir(sourcePath, nil)
 					version, _ := version.NewVersion("1.0.0")
 					return mod, version, diags
 				}, parser.LoadSymbolFilesInDir,
@@ -318,7 +318,7 @@ func TestBuildConfig_WithNestedTestModules(t *testing.T) {
 			}
 			sourcePath := filepath.Join("testdata/valid-modules/with-tests-nested-module", addr)
 
-			mod, modDiags := parser.LoadConfigDir(sourcePath)
+			mod, modDiags := parser.LoadConfigDir(sourcePath, nil)
 			version, _ := version.NewVersion("1.0.0")
 			return mod, version, modDiags
 		}, parser.LoadSymbolFilesInDir,
@@ -391,7 +391,7 @@ func TestBuildConfig_WithTestModule(t *testing.T) {
 			// various different source address syntaxes OpenTofu supports.
 			sourcePath := filepath.Join("testdata/valid-modules/with-tests-module", req.SourceAddr.String())
 
-			mod, modDiags := parser.LoadConfigDir(sourcePath)
+			mod, modDiags := parser.LoadConfigDir(sourcePath, nil)
 			version, _ := version.NewVersion("1.0.0")
 			return mod, version, modDiags
 		}, parser.LoadSymbolFilesInDir,
@@ -441,7 +441,7 @@ func TestBuildConfig_UninitModuleAndProviderValidation(t *testing.T) {
 	fixtureDir := "testdata/uninit-module-and-provider-refs"
 
 	parser := NewParser(nil)
-	mod, diags := parser.LoadConfigDir(fixtureDir)
+	mod, diags := parser.LoadConfigDir(fixtureDir, nil)
 	assertNoDiagnostics(t, diags)
 	if mod == nil {
 		t.Fatal("got nil root module; want non-nil")
@@ -457,7 +457,7 @@ func TestBuildConfig_UninitModuleAndProviderValidation(t *testing.T) {
 				// A "real" implementation of ModuleWalker should accept the
 				// various different source address syntaxes OpenTofu supports.
 				sourcePath := filepath.Join(fixtureDir, req.SourceAddr.String())
-				mod, diags := parser.LoadConfigDir(sourcePath)
+				mod, diags := parser.LoadConfigDir(sourcePath, nil)
 				return mod, nil, diags
 			default:
 				// No other modules (including the one declared as "uninit"

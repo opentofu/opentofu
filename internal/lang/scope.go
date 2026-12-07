@@ -56,6 +56,12 @@ type Scope struct {
 	// FilesystemRoot is an optional [os.Root] that, if non-nil, constrains
 	// what subset of the local filesystem is accessible through the filesystem
 	// functions.
+	//
+	// This should generally be set only during "early evaluation", because
+	// runtime execution has full access to the entire local filesystem. The
+	// early evaluation system arranges for this to be set when evaluating
+	// inside a remotely-sourced module, so that early evaluation there can
+	// only access files inside the module package the module belongs to.
 	FilesystemRoot *os.Root
 
 	// PureOnly can be set to true to request that any non-pure functions

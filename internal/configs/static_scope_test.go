@@ -186,7 +186,7 @@ func TestStaticScope_GetInputVariable(t *testing.T) {
 			".",
 			"irrelevant",
 		)
-		mod, diags := p.LoadConfigDir(".")
+		mod, diags := p.LoadConfigDir(".", nil)
 		diags = diags.Extend(mod.Finalize(symlib.EmptyTable, call))
 		assertNoDiagnostics(t, diags)
 
@@ -237,7 +237,7 @@ func TestStaticScope_GetInputVariable(t *testing.T) {
 			".",
 			"irrelevant",
 		)
-		mod, diags := p.LoadConfigDir(".")
+		mod, diags := p.LoadConfigDir(".", nil)
 		diags = diags.Extend(mod.Finalize(symlib.EmptyTable, call))
 		assertNoDiagnostics(t, diags)
 
@@ -276,7 +276,7 @@ func TestStaticScope_GetInputVariable(t *testing.T) {
 			".",
 			"irrelevant",
 		)
-		mod, diags := p.LoadConfigDir(".")
+		mod, diags := p.LoadConfigDir(".", nil)
 		diags = diags.Extend(mod.Finalize(symlib.EmptyTable, call))
 		assertNoDiagnostics(t, diags)
 
@@ -319,7 +319,7 @@ func TestStaticScope_GetLocalValue(t *testing.T) {
 			".",
 			"irrelevant",
 		)
-		mod, diags := p.LoadConfigDir(".")
+		mod, diags := p.LoadConfigDir(".", nil)
 		diags = diags.Extend(mod.Finalize(symlib.EmptyTable, call))
 		assertNoDiagnostics(t, diags)
 
@@ -351,7 +351,7 @@ func TestStaticScope_GetLocalValue(t *testing.T) {
 			".",
 			"irrelevant",
 		)
-		mod, diags := p.LoadConfigDir(".")
+		mod, diags := p.LoadConfigDir(".", nil)
 		diags = diags.Extend(mod.Finalize(symlib.EmptyTable, call))
 		assertNoDiagnostics(t, diags)
 
