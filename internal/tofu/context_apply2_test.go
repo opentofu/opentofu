@@ -6054,9 +6054,10 @@ check "http_check" {
 func TestContext2Apply_ephemeralResourcesLifecycleCheck(t *testing.T) {
 	addr := mustAbsResourceAddr("ephemeral.test_ephemeral_resource.a")
 	cases := map[string]struct {
-		cfg               *configs.Config
-		expectedHookCalls []*testHookCall
-		expectedState     *states.Resource
+		cfg                 *configs.Config
+		expectedHookCalls   []*testHookCall
+		additionalHookCalls []*testHookCall
+		expectedState       *states.Resource
 	}{
 		"ephemeral is referenced by nothing else": {
 			cfg: testModuleInline(t, map[string]string{
@@ -6069,6 +6070,13 @@ ephemeral "test_ephemeral_resource" "a" {
 			expectedHookCalls: []*testHookCall{
 				// When the ephemeral resource is not referenced by other constructs, the apply graph removes it.
 				// Therefore, we expect only the actions from the plan phase.
+				{Action: "PreOpen", InstanceID: addr.String()},
+				{Action: "PostOpen", InstanceID: addr.String()},
+				{Action: "PreClose", InstanceID: addr.String()},
+				{Action: "PostClose", InstanceID: addr.String()},
+			},
+			additionalHookCalls: []*testHookCall{
+				// TODO The new runtime does not have this optimization and will open the ephemeral again during apply.
 				{Action: "PreOpen", InstanceID: addr.String()},
 				{Action: "PostOpen", InstanceID: addr.String()},
 				{Action: "PreClose", InstanceID: addr.String()},
@@ -6179,8 +6187,11 @@ resource "test_instance" "a" {
 				SkipExperimental(t, ExperimentalObsoleteEphemeralInState)
 				t.Errorf("unexpected ephemeral resource content in the state (-want,+got):\n%s", diff)
 			}
-			if diff := cmp.Diff(tc.expectedHookCalls, h.Calls); diff != "" {
-				SkipExperimental(t, ExperimentalFlagUnknown)
+			expectedHooks := tc.expectedHookCalls
+			if experimentalRuntimeEnabled() {
+				expectedHooks = append(expectedHooks, tc.additionalHookCalls...)
+			}
+			if diff := cmp.Diff(expectedHooks, h.Calls); diff != "" {
 				t.Errorf("unexpected hook calls (-want,+got):\n%s", diff)
 			}
 		})
@@ -6191,8 +6202,6 @@ resource "test_instance" "a" {
 // the variable values given in ApplyArgs are getting merged correctly with
 // the plan ones.
 func TestContext2Apply_planVariablesAndApplyArgsGetMergedCorrectly(t *testing.T) {
-	SkipExperimental(t, ExperimentalFlagUnknown)
-
 	m := testModuleInline(t, map[string]string{
 		`main.tf`: `
 # NOTE: When a variable do have a default value as null it is not written to the plan, doesn't matter if it's ephemeral or not
@@ -6235,6 +6244,7 @@ output "regular_optional" {
 
 		expectedApplyErrors []string
 		expectedOutputs     map[string]*states.OutputValue
+		skipExperimental    bool
 	}{
 		// //////// The tests in this section check real life scenarios, where a plan is written and
 		// then read from the file during `tofu apply <planfile>`. This is the only way for the
@@ -6280,6 +6290,7 @@ output "regular_optional" {
 			expectedOutputs: map[string]*states.OutputValue{
 				"regular_required": {Value: cty.StringVal("reg val")},
 			},
+			skipExperimental: true,
 		},
 		"apply setVariables contain value for undefined variable": {
 			planSetVariables: map[string]*InputValue{
@@ -6347,6 +6358,10 @@ output "regular_optional" {
 					}
 					delete(plan.VariableValues, vName)
 				}
+			}
+
+			if tt.skipExperimental && experimentalRuntimeEnabled() {
+				t.Skip("Not valid for new runtime")
 			}
 
 			// check apply
