@@ -360,10 +360,10 @@ func (o *Operation) HasConfig() bool {
 // output, but terminating immediately after reporting error diagnostics is
 // common and can be expressed concisely via this method.
 func (o *Operation) ReportResult(op *RunningOperation, diags tfdiags.Diagnostics) {
-	switch configload.ExitStatus(diags) {
-	case int(configload.ExitInitRequired):
+	switch {
+	case configload.InitRequired(diags):
 		op.Result = OperationInitRequired
-	case int(configload.ExitFailure):
+	case diags.HasErrors():
 		op.Result = OperationFailure
 	default:
 		op.Result = OperationSuccess

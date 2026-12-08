@@ -193,7 +193,7 @@ func (c ImportCommand) Execute(args *arguments.Import, view views.Import) int {
 	diags = diags.Append(backendDiags)
 	if backendDiags.HasErrors() {
 		view.Diagnostics(diags)
-		return 1
+		return ExitStatusFromDiags(diags)
 	}
 
 	// We require a backend.Local to build a context.

@@ -180,7 +180,7 @@ func (b *Local) localRunDirect(ctx context.Context, stopCtx context.Context, op 
 				"The following dependency selections recorded in the lock file are inconsistent with the current configuration:%s\n\n%s",
 				buf.String(), suggestion,
 			),
-			configload.ExitInitRequired,
+			configload.DiagInitRequired{},
 		))
 	}
 

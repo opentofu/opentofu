@@ -153,7 +153,7 @@ func (m *Meta) Backend(ctx context.Context, opts *BackendOpts, enc encryption.St
 						"The installed provider plugins are not consistent with the packages selected in the dependency lock file:%s\n\nOpenTofu uses external plugins to integrate with a variety of different infrastructure services. %s",
 						buf.String(), suggestion,
 					),
-					configload.ExitInitRequired,
+					configload.DiagInitRequired{},
 				))
 				return nil, diags
 			}
@@ -628,7 +628,7 @@ func (m *Meta) backendFromConfig(ctx context.Context, opts *BackendOpts, enc enc
 				tfdiags.Error,
 				"Backend initialization required, please run \"tofu init\"",
 				fmt.Sprintf(strings.TrimSpace(errBackendInit), initReason),
-				configload.ExitInitRequired,
+				configload.DiagInitRequired{},
 			))
 			return nil, diags
 		}
@@ -650,7 +650,7 @@ func (m *Meta) backendFromConfig(ctx context.Context, opts *BackendOpts, enc enc
 					tfdiags.Error,
 					"Cloud backend initialization required: please run \"tofu init\"",
 					fmt.Sprintf(strings.TrimSpace(errBackendInitCloud), initReason),
-					configload.ExitInitRequired,
+					configload.DiagInitRequired{},
 				))
 			} else {
 				initReason := fmt.Sprintf("Initial configuration of the requested backend %q", c.Type)
@@ -658,7 +658,7 @@ func (m *Meta) backendFromConfig(ctx context.Context, opts *BackendOpts, enc enc
 					tfdiags.Error,
 					"Backend initialization required, please run \"tofu init\"",
 					fmt.Sprintf(strings.TrimSpace(errBackendInit), initReason),
-					configload.ExitInitRequired,
+					configload.DiagInitRequired{},
 				))
 			}
 			return nil, diags
@@ -769,21 +769,21 @@ func (m *Meta) determineInitReason(previousBackendType string, currentBackendTyp
 			tfdiags.Error,
 			"Cloud backend initialization required: please run \"tofu init\"",
 			fmt.Sprintf(strings.TrimSpace(errBackendInitCloud), initReason),
-			configload.ExitInitRequired,
+			configload.DiagInitRequired{},
 		))
 	case cloud.ConfigMigrationIn:
 		diags = diags.Append(tfdiags.SourcelessWithExtra(
 			tfdiags.Error,
 			"Cloud backend initialization required: please run \"tofu init\"",
 			fmt.Sprintf(strings.TrimSpace(errBackendInitCloud), initReason),
-			configload.ExitInitRequired,
+			configload.DiagInitRequired{},
 		))
 	default:
 		diags = diags.Append(tfdiags.SourcelessWithExtra(
 			tfdiags.Error,
 			"Backend initialization required: please run \"tofu init\"",
 			fmt.Sprintf(strings.TrimSpace(errBackendInit), initReason),
-			configload.ExitInitRequired,
+			configload.DiagInitRequired{},
 		))
 	}
 
