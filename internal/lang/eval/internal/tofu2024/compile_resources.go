@@ -379,9 +379,12 @@ func compileModuleInstanceResource(
 			), "Value of %s", instAddr)
 
 			inst := &configgraph.ResourceInstance{
-				Addr:                      instAddr,
-				Provider:                  config.Provider, // must match the corresponding field in the parent configgraph.Resource
-				ConfigValuer:              configValuer,
+				Addr:         instAddr,
+				Provider:     config.Provider, // must match the corresponding field in the parent configgraph.Resource
+				ConfigValuer: configValuer,
+				ContextualizeDiagnostics: func(sourceless tfdiags.Diagnostics) tfdiags.Diagnostics {
+					return sourceless.InConfigBody(config.Config, instAddr.String())
+				},
 				ProviderInstanceValuer:    configgraph.ValuerOnce(providerRef, "Provider of %s", instAddr),
 				CreateBeforeDestroyValuer: cbdValuer,
 				CreateProvisioners:        provisionerConfigs,

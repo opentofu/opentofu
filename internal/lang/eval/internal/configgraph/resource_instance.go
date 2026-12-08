@@ -43,6 +43,8 @@ type ResourceInstance struct {
 	// it's by the instance-compilation logic in the parent [Resource].
 	ConfigValuer *OnceValuer
 
+	ContextualizeDiagnostics func(tfdiags.Diagnostics) tfdiags.Diagnostics
+
 	// ProviderInstanceValuer is a valuer for producing a value representing
 	// the provider instance that this resource instance is associated with.
 	//
@@ -298,6 +300,7 @@ func (ri *ResourceInstance) Value(ctx context.Context) (v cty.Value, diags tfdia
 		// support of. Refer to the documentation of the ResultValue method
 		// for details on what we're expecting this to do.
 		resultVal, moreDiags := ri.Glue.ResultValue(ctx, configVal, providerInst, riDeps)
+		moreDiags = ri.ContextualizeDiagnostics(moreDiags)
 		diags = diags.Append(moreDiags)
 
 		// Postconditions, and transfer [ResourceInstanceMark] marks from
