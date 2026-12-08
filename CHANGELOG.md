@@ -32,6 +32,7 @@ ENHANCEMENTS:
 - Large multiline string diffing in the UI is now much more efficient. ([#4906](https://github.com/opentofu/opentofu/pull/4906))
 - `tofu test` now can run against configurations containing `import` blocks and allows usage of `override_resource` to control what values are generated for the targeted resource ([#4872](https://github.com/opentofu/opentofu/pull/4872))
 - A specific error code is returned when `tofu init` must be run. ([#4804](https://github.com/opentofu/opentofu/pull/4804))
+- Exit code `4` is returned when `tofu init` is required for a command to run. ([#4804](https://github.com/opentofu/opentofu/pull/4804))
 
 BUG FIXES:
 
