@@ -370,6 +370,10 @@ func compileModuleInstanceResource(
 					// Include any additional diags during the instance setup logic
 					vDiags = vDiags.Append(diags)
 
+					if resourceTypeSchema != nil {
+						vDiags = vDiags.Append(resourceTypeSchema.Block.ValidateEphemeralReferences(v))
+					}
+
 					return v, vDiags
 				},
 			), "Value of %s", instAddr)

@@ -114,6 +114,11 @@ func compileProviderConfig(
 					if len(instDepMarks) != 0 {
 						v = v.WithMarks(instDepMarks)
 					}
+
+					if configSchema != nil {
+						diags = diags.Append(configSchema.Block.ValidateEphemeralReferences(v))
+					}
+
 					return v, diags
 				},
 			), "Value of %s", providerAddr)
