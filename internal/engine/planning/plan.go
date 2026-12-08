@@ -241,7 +241,6 @@ func finalizePlan(ctx context.Context, intermediate *planContextResult, provider
 	}
 
 	return &plans.Plan{
-		UIMode:       plans.NormalMode, // TODO: [PlanChanges] needs something analogous to [tofu.PlanOpts] for planning mode/options
 		Changes:      changes,
 		PrevRunState: upgradedState,
 		PriorState:   refreshedState,
