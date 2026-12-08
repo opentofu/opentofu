@@ -76,20 +76,11 @@ var experimentalFlagSkipMu sync.Mutex
 var (
 	ExperimentalFlagUnknown = ExperimentalFlag{"Unknown", false}
 
-	ExperimentalBugCancel            = ExperimentalFlag{"Bug Context Cancel", false}
-	ExperimentalBugStateCBD          = ExperimentalFlag{"Bug CreateBeforeDestroy Not Tracked In State", false}
-	ExperimentalBugStateUpdateHook   = ExperimentalFlag{"Bug State Update Hook", true}
-	ExperimentalBugMissingResource   = ExperimentalFlag{"Bug Missing Configuration For Resource Instance", true}
-	ExperimentalBugResourceReadNull  = ExperimentalFlag{"Bug Read Resource Deleted", true}
-	ExperimentalBugDataResource      = ExperimentalFlag{"Bug Data Resource", true}
-	ExperimentalBugResourceMarks     = ExperimentalFlag{"Bug Not Transferring Marks from Resource Instance Config Value to Final Value", true}
-	ExperimentalBugTaintOnCreateFail = ExperimentalFlag{"Bug Not Tainted When Create Fails", true}
-	ExperimentalBugProviderPrivate   = ExperimentalFlag{"Bug Provider Private Data Not Preserved", true}
-	ExperimentalBugCircularReference = ExperimentalFlag{"Bug Circular Reference", true}
+	ExperimentalBugCancel   = ExperimentalFlag{"Bug Context Cancel", false}
+	ExperimentalBugStateCBD = ExperimentalFlag{"Bug CreateBeforeDestroy Not Tracked In State", false}
 
-	ExperimentalBugProviderDepsInExecgraph     = ExperimentalFlag{"Bug Provider Dependencies Must Compile Into Execgraph", false}
-	ExperimentalBugStripRemovedStateAttributes = ExperimentalFlag{"Bug State Attributes Removed on State Upgrade", false}
-	ExperimentalBugDataDestroyAndRead          = ExperimentalFlag{"Bug Read Data Resource During Destroy", false}
+	ExperimentalBugProviderDepsInExecgraph = ExperimentalFlag{"Bug Provider Dependencies Must Compile Into Execgraph", false}
+	ExperimentalBugDataDestroyAndRead      = ExperimentalFlag{"Bug Read Data Resource During Destroy", false}
 
 	ExperimentalChangeDiagWording     = ExperimentalFlag{"Change Different Diagnostic Wording", false}
 	ExperimentalChangeErrorEarly      = ExperimentalFlag{"Change Detect Error Earlier", false}
@@ -103,33 +94,12 @@ var (
 	ExperimentalChangeMoved           = ExperimentalFlag{"Moved blocks that are not \"active\" are not processed", false}
 	ExperimentalChangeImportValid     = ExperimentalFlag{"Import command requires a configuration that can pass validate", false}
 
-	ExperimentalFeatureDeposed         = ExperimentalFlag{"Missing Deposed", true}
-	ExperimentalFeatureCondition       = ExperimentalFlag{"Missing Pre/Post Conditions", true}
-	ExperimentalFeatureLocalState      = ExperimentalFlag{"Missing Store locals in state", false}
-	ExperimentalFeatureChecks          = ExperimentalFlag{"Missing Checks", true}
-	ExperimentalFeatureChanges         = ExperimentalFlag{"Missing Plan Changes", true}
-	ExperimentalFeatureDeprecated      = ExperimentalFlag{"Missing Deprecated", false}
-	ExperimentalFeatureImport          = ExperimentalFlag{"Missing Importing", true}
-	ExperimentalFeatureImportGenConfig = ExperimentalFlag{"Missing Import GenConfig", true}
-	ExperimentalFeatureLinting         = ExperimentalFlag{"Missing Linting", false}
-	ExperimentalFeatureRefresh         = ExperimentalFlag{"Missing Refresh", true}
-	ExperimentalFeatureRefreshOnly     = ExperimentalFlag{"Missing Refresh-only Planning Mode", true}
-	ExperimentalFeatureMoved           = ExperimentalFlag{"Missing Moved", true}
-	ExperimentalFeatureRemoved         = ExperimentalFlag{"Missing Removed", false}
-	ExperimentalFeatureSkipDestroy     = ExperimentalFlag{"Missing Lifecycle Destroy", false}
-	ExperimentalFeatureUpgradeUnwanted = ExperimentalFlag{"Missing Upgrade Orphan or Deposed Resource Instance State", true}
-	ExperimentalFeatureTarget          = ExperimentalFlag{"Missing Targeting", true}
-	ExperimentalFeatureVarCondition    = ExperimentalFlag{"Missing Variable Condiitions", true}
-	ExperimentalFeaturePlannedState    = ExperimentalFlag{"Missing Planned State", false}
-	ExperimentalFeatureSensitivity     = ExperimentalFlag{"Missing Sensitivity Handling", true}
-	ExperimentalFeatureSelfReference   = ExperimentalFlag{"Missing Self Reference", false}
-	ExperimentalFeatureTaint           = ExperimentalFlag{"Missing Taint", true}
-	ExperimentalFeatureErrorHandling   = ExperimentalFlag{"Missing Error Handling", false}
-	ExperimentalFeatureProviderInput   = ExperimentalFlag{"Missing Provider Input Prompting", false}
-	ExperimentalFeatureModuleEnabled   = ExperimentalFlag{"Missing Module Lifecycle Enabled", true}
-	ExperimentalFeatureActionReason    = ExperimentalFlag{"Missing ActionReason", true}
-	ExperimentalFeatureDriftedResource = ExperimentalFlag{"Missing Plan Drifted Resources", true}
-	ExperimentalFeatureIdentity        = ExperimentalFlag{"Missing Resource Identity", true}
+	ExperimentalFeatureDeprecated    = ExperimentalFlag{"Missing Deprecated", false}
+	ExperimentalFeatureLinting       = ExperimentalFlag{"Missing Linting", false}
+	ExperimentalFeatureRemoved       = ExperimentalFlag{"Missing Removed", false}
+	ExperimentalFeatureSkipDestroy   = ExperimentalFlag{"Missing Lifecycle Destroy", false}
+	ExperimentalFeatureSelfReference = ExperimentalFlag{"Missing Self Reference", false}
+	ExperimentalFeatureProviderInput = ExperimentalFlag{"Missing Provider Input Prompting", false}
 
 	// Obsolete flags indicate a test which depends on a feature we do not
 	// intend to carry forward into the new engine

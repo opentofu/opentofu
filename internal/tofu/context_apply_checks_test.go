@@ -758,8 +758,6 @@ check "error" {
 }
 
 func validateCheckDiagnostics(t *testing.T, stage string, expectedWarning, expectedError string, actual tfdiags.Diagnostics) bool {
-	SkipExperimental(t, ExperimentalFeatureChecks)
-
 	removeNewProblemReports := func(in string) string {
 		var out []string
 		for line := range strings.Lines(in) {
@@ -803,8 +801,6 @@ func validateCheckDiagnostics(t *testing.T, stage string, expectedWarning, expec
 }
 
 func validateCheckResults(t *testing.T, stage string, expected map[string]checksTestingStatus, actual *states.CheckResults) {
-	SkipExperimental(t, ExperimentalFeatureChecks)
-
 	// Just a quick sanity check that the plan or apply process didn't create
 	// some non-existent checks.
 	if len(expected) != len(actual.ConfigResults.Keys()) {
