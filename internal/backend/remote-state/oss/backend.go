@@ -285,25 +285,20 @@ type Backend struct {
 	otsTable             string
 }
 
-type dummyCredentialProviderProvider struct {
+type credentialProvider struct {
 	accessKey, secretKey, securityToken string
 }
 
-func (d *dummyCredentialProviderProvider) GetAccessKeyID() string     { return d.accessKey }
-func (d *dummyCredentialProviderProvider) GetAccessKeySecret() string { return d.secretKey }
-func (d *dummyCredentialProviderProvider) GetSecurityToken() string   { return d.securityToken }
+func (c *credentialProvider) GetAccessKeyID() string     { return c.accessKey }
+func (c *credentialProvider) GetAccessKeySecret() string { return c.secretKey }
+func (c *credentialProvider) GetSecurityToken() string   { return c.securityToken }
 
-type dummyCredentialProvider dummyCredentialProviderProvider
-
-func (dp *dummyCredentialProvider) GetCredentials() oss.Credentials {
-	return &dummyCredentialProviderProvider{
-		accessKey:     dp.accessKey,
-		secretKey:     dp.secretKey,
-		securityToken: dp.securityToken,
-	}
+func (c *credentialProvider) GetCredentials() oss.Credentials {
+	return c
 }
 
-var _ oss.CredentialsProvider = &dummyCredentialProvider{}
+var _ oss.CredentialsProvider = &credentialProvider{}
+var _ oss.Credentials = &credentialProvider{}
 
 func (b *Backend) configure(ctx context.Context) error {
 	if b.ossClient != nil {
@@ -439,7 +434,7 @@ func (b *Backend) configure(ctx context.Context) error {
 	}
 
 	// This provider is strictly used to sign the V4 signature in the OSS client's auth header
-	provider := &dummyCredentialProvider{
+	provider := &credentialProvider{
 		accessKey,
 		secretKey,
 		securityToken,
