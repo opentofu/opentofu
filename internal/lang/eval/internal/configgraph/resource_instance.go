@@ -274,6 +274,13 @@ func (ri *ResourceInstance) Value(ctx context.Context) (v cty.Value, diags tfdia
 		providerInst, moreDiags := ri.ProviderInstance(ctx)
 		diags = diags.Append(moreDiags)
 
+		// We must pass the marks from the provider instance selection into the
+		// configVal because the values that were returned may vary depending on
+		// the provider configuration.
+		_, providerInstMarks := providerInst.Unmark()
+		RemoveNonDependencyMarks(providerInstMarks)
+		configVal = configVal.WithMarks(providerInstMarks)
+
 		riDeps := addrs.MakeSet[addrs.AbsResourceInstance]()
 		for depInst := range ContributingResourceInstances(configVal) {
 			if depInst != ri {
@@ -298,13 +305,6 @@ func (ri *ResourceInstance) Value(ctx context.Context) (v cty.Value, diags tfdia
 		// a valid result value indirectly depends on those references.
 		_, postDiags := CheckAllRulesDefault(ctx, ri.Addr, addrs.ResourcePostcondition, ri.Postconditions(ctx, resultVal), ri.ValueSourceRange())
 		diags = diags.Append(postDiags)
-
-		// We must pass the marks from the provider instance selection into the
-		// result because the values that were returned may vary depending on
-		// the provider configuration.
-		_, providerInstMarks := providerInst.Unmark()
-		RemoveNonDependencyMarks(providerInstMarks)
-		resultVal = resultVal.WithMarks(providerInstMarks)
 
 		// The result needs some additional preparation to make sure it's
 		// marked correctly for ongoing use in other expressions.
@@ -331,24 +331,20 @@ func (ri *ResourceInstance) ProviderInstance(ctx context.Context) (exprs.FromVal
 // returns without diagnostics. If errors are present then the result is
 // best-effort but likely to be incomplete.
 func (ri *ResourceInstance) ResourceInstanceDependencies(ctx context.Context) iter.Seq[*ResourceInstance] {
-	// FIXME: This should also take into account:
-	// - indirect references through the configuration of the provider instance
-	//   this resource instance uses (which should arrive as marks on the
-	//   [ProviderInstanceRefType] value that represents the provider instance),
-	//   once we've actually got a Valuer to return the provider instance
-	//   reference value.
-	// - explicit dependencies in the depends_on argument
-	// - ....anything else?
-	//
-	// We should NOT need to take into account dependencies of the parent
-	// resource's InstanceSelector because substitutions of
-	// count.index/each.key/each.value will transfer those in automatically by
-	// the RepetitionData values being marked.
-
 	// We ignore diagnostics here because callers should always perform a
 	// CheckAll tree walk, including a visit to this resource instance object,
 	// before trusting anything else that any configgraph nodes report.
-	resultVal := diagsHandledElsewhere(ri.ConfigValue(ctx))
+	configVal := diagsHandledElsewhere(ri.ConfigValue(ctx))
+
+	providerInst, _ := ri.ProviderInstance(ctx)
+	_, providerInstMarks := providerInst.Unmark()
+	RemoveNonDependencyMarks(providerInstMarks)
+	configVal = configVal.WithMarks(providerInstMarks)
+
+	preconditionMarks := MarksFromAllRules(ctx, ri.Preconditions(ctx, cty.DynamicVal.WithSameMarks(configVal)))
+	configVal = configVal.WithMarks(preconditionMarks)
+	postconditionMarks := MarksFromAllRules(ctx, ri.Postconditions(ctx, cty.DynamicVal.WithSameMarks(configVal)))
+	configVal = configVal.WithMarks(postconditionMarks)
 
 	// Our Value method always marks its result as depending on this
 	// resource instance so that any expressions that refer to it will
@@ -356,7 +352,7 @@ func (ri *ResourceInstance) ResourceInstanceDependencies(ctx context.Context) it
 	// to filter that out here because otherwise we'd be reporting that
 	// this resource depends on itself, which is impossible and confusing.
 	return func(yield func(*ResourceInstance) bool) {
-		for depInst := range ContributingResourceInstances(resultVal) {
+		for depInst := range ContributingResourceInstances(configVal) {
 			if depInst != ri {
 				if !yield(depInst) {
 					return
