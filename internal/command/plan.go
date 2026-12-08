@@ -75,7 +75,7 @@ func (c PlanCommand) Execute(args *arguments.Plan, view views.Plan) int {
 	diags = diags.Append(beDiags)
 	if diags.HasErrors() {
 		view.Diagnostics(diags)
-		return configload.ExitStatus(diags)
+		return ExitStatusFromDiags(diags)
 	}
 
 	// Build the operation request
