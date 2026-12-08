@@ -201,7 +201,7 @@ func (p *planContext) managedResourceChangesBetweenUpgradeAndRefresh(ctx context
 		// can differ if the resource moved before refreshing
 		prevRunAddr, ok := movesTo.GetOk(addr)
 		if !ok {
-			prevRunAddr = obj.PrevRoundAddr.InstanceAddr
+			prevRunAddr = obj.UnmovedStateAddr.InstanceAddr
 		}
 
 		// Note: provider addr is provided twice;
