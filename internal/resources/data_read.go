@@ -118,7 +118,7 @@ func (dt *DataResourceType) Read(ctx context.Context, req *DataResourceReadReque
 
 	newVal = newVal.MarkWithPaths(marks.CombinePathValueMarks(
 		pvm,
-		schema.Block.ValueMarks(newVal, nil, nil),
+		schema.Block.ValueMarks(newVal, nil, &req.ResourceAddress),
 	))
 
 	out = &DataResourceReadResponse{
