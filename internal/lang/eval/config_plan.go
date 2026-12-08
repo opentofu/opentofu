@@ -160,6 +160,11 @@ func (p *planningEvalGlue) ResourceInstanceValue(ctx context.Context, ri *config
 	}
 
 	if desired.Addr.Resource.Resource.Mode == addrs.EphemeralResourceMode {
+		if exprs.IsEvalError(configVal) {
+			// Early return due to error
+			return cty.DynamicVal, nil
+		}
+
 		providerInstAddr, _ := providerInst.Derive(func(pi *configgraph.ProviderInstance) (addrs.AbsProviderInstanceCorrect, error) {
 			return pi.Addr, nil
 		})
