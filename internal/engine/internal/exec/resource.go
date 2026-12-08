@@ -75,7 +75,8 @@ type ManagedResourceObjectFinalPlan struct {
 	// to produce a plan. This is an approximation of the final result
 	// with unknown values as placeholders for anything that won't be known
 	// until after the change has been applied.
-	PlannedVal cty.Value
+	PlannedVal      cty.Value
+	PlannedIdentity cty.Value
 	// ProviderPrivate is the raw "private" value that the provider returned
 	// in its planning response, which must be sent back to the provider
 	// verbatim when applying the plan.

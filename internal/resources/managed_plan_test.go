@@ -73,47 +73,47 @@ func TestManagedResourceTypePlanChanges(t *testing.T) {
 		"empty unchanged": {
 			Schema: emptySchema,
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.EmptyObjectVal,
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.EmptyObjectVal,
 			},
 			WantResponse: &ManagedResourcePlanResponse{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.EmptyObjectVal,
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.EmptyObjectVal,
-				Planned: ValueWithPrivate{
+				Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.EmptyObjectVal,
-				},
+				}, cty.NilVal},
 			},
 		},
 		"name unchanged": {
 			Schema: nameSchema,
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumpelstiltskin"),
 				}),
 			},
 			WantResponse: &ManagedResourcePlanResponse{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumpelstiltskin"),
 				}),
-				Planned: ValueWithPrivate{
+				Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 			},
 		},
 		"diagnostics from provider": {
@@ -127,19 +127,19 @@ func TestManagedResourceTypePlanChanges(t *testing.T) {
 				}
 			},
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.EmptyObjectVal,
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.EmptyObjectVal,
 			},
 			WantResponse: &ManagedResourcePlanResponse{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.EmptyObjectVal,
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.EmptyObjectVal,
-				Planned: ValueWithPrivate{
+				Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.EmptyObjectVal,
-				},
+				}, cty.NilVal},
 			},
 			WantDiags: (tfdiags.Diagnostics)(nil).Append(tfdiags.Sourceless(
 				tfdiags.Warning,
@@ -156,60 +156,60 @@ func TestManagedResourceTypePlanChanges(t *testing.T) {
 				}
 			},
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
 					Private: []byte("..."),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumpelstiltskin"),
 				}),
 			},
 			WantResponse: &ManagedResourcePlanResponse{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
 					Private: []byte("..."), // preserved verbatim from the input
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumpelstiltskin"),
 				}),
-				Planned: ValueWithPrivate{
+				Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
 					Private: []byte("!!!"), // from the provider's planning response
-				},
+				}, cty.NilVal},
 			},
 		},
 		"proposed new value": {
 			Schema: nameAndIDSchema,
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"id":   cty.StringVal("imp-ab463455"),
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"id":   cty.NullVal(cty.String),
 					"name": cty.StringVal("rumleskaft"),
 				}),
 			},
 			WantResponse: &ManagedResourcePlanResponse{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"id":   cty.StringVal("imp-ab463455"),
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"id":   cty.NullVal(cty.String),
 					"name": cty.StringVal("rumleskaft"),
 				}),
-				Planned: ValueWithPrivate{
+				Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					// Because this test uses the fake provider's default
 					// implementation of planning, the planned new value is
 					// just what was proposed by our core logic. This is
@@ -224,63 +224,63 @@ func TestManagedResourceTypePlanChanges(t *testing.T) {
 						// The optional attribute value from "desired".
 						"name": objchange.ValuePendingChange(cty.StringVal("rumleskaft"), objAddr.InstanceAddr),
 					}),
-				},
+				}, cty.NilVal},
 			},
 		},
 		"marks preserved": {
 			Schema: nameSchema,
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin").Mark("imp"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumpelstiltskin").Mark("mischievous"),
 				}),
 			},
 			WantResponse: &ManagedResourcePlanResponse{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin").Mark("imp"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumpelstiltskin").Mark("mischievous"),
 				}),
-				Planned: ValueWithPrivate{
+				Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": objchange.ValuePendingChange(cty.StringVal("rumpelstiltskin").Mark("mischievous"), objAddr.InstanceAddr),
 					}),
-				},
+				}, cty.NilVal},
 			},
 		},
 		"sensitive marks added": {
 			Schema: passwordSchema,
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"password": cty.StringVal("1234"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"password": cty.StringVal("12345"), // much more secure!
 				}),
 			},
 			WantResponse: &ManagedResourcePlanResponse{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"password": cty.StringVal("1234"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"password": cty.StringVal("12345"),
 				}),
-				Planned: ValueWithPrivate{
+				Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"password": objchange.ValuePendingChange(cty.StringVal("12345"), objAddr.InstanceAddr).Mark(marks.Sensitive),
 					}),
-				},
+				}, cty.NilVal},
 			},
 		},
 		"requires replacement when updating": {
@@ -294,29 +294,29 @@ func TestManagedResourceTypePlanChanges(t *testing.T) {
 				}
 			},
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumleskaft"),
 				}),
 			},
 			WantResponse: &ManagedResourcePlanResponse{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumleskaft"),
 				}),
-				Planned: ValueWithPrivate{
+				Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": objchange.ValuePendingChange(cty.StringVal("rumleskaft"), objAddr.InstanceAddr),
 					}),
-				},
+				}, cty.NilVal},
 				RequiresReplace: cty.NewPathSet(
 					cty.GetAttrPath("name"),
 				),
@@ -339,29 +339,29 @@ func TestManagedResourceTypePlanChanges(t *testing.T) {
 				}
 			},
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumpelstiltskin"),
 				}),
 			},
 			WantResponse: &ManagedResourcePlanResponse{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumpelstiltskin"),
 				}),
-				Planned: ValueWithPrivate{
+				Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				// "name" filtered out from RequiresReplace; more information in
 				// PlanImpl above.
 				RequiresReplace: cty.NewPathSet(),
@@ -378,29 +378,29 @@ func TestManagedResourceTypePlanChanges(t *testing.T) {
 				}
 			},
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.NullVal(cty.Object(map[string]cty.Type{
 						"name": cty.String,
 					})),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumpelstiltskin"),
 				}),
 			},
 			WantResponse: &ManagedResourcePlanResponse{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.NullVal(cty.Object(map[string]cty.Type{
 						"name": cty.String,
 					})),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumpelstiltskin"),
 				}),
-				Planned: ValueWithPrivate{
+				Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: objchange.ValuePendingChange(cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}), objAddr.InstanceAddr),
-				},
+				}, cty.NilVal},
 				// Some real-world providers return a nonsensical "requires
 				// replace" even when they're describing the creation of
 				// something new. PlanChanges is responsible for discarding
@@ -421,29 +421,29 @@ func TestManagedResourceTypePlanChanges(t *testing.T) {
 				}
 			},
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.NullVal(cty.Object(map[string]cty.Type{
 					"name": cty.String,
 				})),
 			},
 			WantResponse: &ManagedResourcePlanResponse{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.NullVal(cty.Object(map[string]cty.Type{
 					"name": cty.String,
 				})),
-				Planned: ValueWithPrivate{
+				Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: objchange.ValuePendingChange(cty.NullVal(cty.Object(map[string]cty.Type{
 						"name": cty.String,
 					})), objAddr.InstanceAddr),
-				},
+				}, cty.NilVal},
 				// Some real-world providers return a nonsensical "requires
 				// replace" even when they're describing the creation of
 				// something new. PlanChanges is responsible for discarding
@@ -474,11 +474,11 @@ func TestManagedResourceTypePlanChanges(t *testing.T) {
 				}
 			},
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.NullVal(cty.Object(map[string]cty.Type{
 						"name": cty.String,
 					})),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumpelstiltskin"),
 				}),
@@ -510,25 +510,25 @@ This is a bug in the provider, which should be reported in the provider's own is
 				}
 			},
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.NullVal(cty.Object(map[string]cty.Type{
 						"name": cty.String,
 					})),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumpelstiltskin"),
 				}),
 			},
 			WantResponse: &ManagedResourcePlanResponse{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.NullVal(cty.Object(map[string]cty.Type{
 						"name": cty.String,
 					})),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("rumpelstiltskin"),
 				}),
-				Planned: ValueWithPrivate{
+				Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: objchange.ValuePendingChange(cty.ObjectVal(map[string]cty.Value{
 						// The invalid value is allowed to leak out in this
 						// case, because the quirks that causes are less
@@ -536,7 +536,7 @@ This is a bug in the provider, which should be reported in the provider's own is
 						// with old provider implementations.
 						"name": cty.StringVal("RUMPELSTILTSKIN"),
 					}), objAddr.InstanceAddr),
-				},
+				}, cty.NilVal},
 			},
 		},
 		"provider vetoes destroy plan": {
@@ -550,11 +550,11 @@ This is a bug in the provider, which should be reported in the provider's own is
 				}
 			},
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.NullVal(cty.Object(map[string]cty.Type{
 					"name": cty.String,
 				})),
@@ -586,29 +586,29 @@ This is a bug in the provider, which should be reported in the provider's own is
 				}
 			},
 			Request: &ManagedResourcePlanRequest{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.NullVal(cty.Object(map[string]cty.Type{
 					"name": cty.String,
 				})),
 			},
 			WantResponse: &ManagedResourcePlanResponse{
-				Current: ValueWithPrivate{
+				Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("rumpelstiltskin"),
 					}),
-				},
+				}, cty.NilVal},
 				DesiredValue: cty.NullVal(cty.Object(map[string]cty.Type{
 					"name": cty.String,
 				})),
-				Planned: ValueWithPrivate{
+				Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 					Value: objchange.ValuePendingChange(cty.NullVal(cty.Object(map[string]cty.Type{
 						"name": cty.String,
 					})), objAddr.InstanceAddr),
-				},
+				}, cty.NilVal},
 			},
 		},
 	}
