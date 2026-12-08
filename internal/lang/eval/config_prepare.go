@@ -32,6 +32,14 @@ import (
 func (c *ConfigInstance) precheckedModuleInstance(ctx context.Context) (evalglue.CompiledModuleInstance, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 
+	// FIXME: This codepath does not currently respect the rule that filesystem
+	// functions called from remote modules are only allowed to access files
+	// in the same module package they were loaded from. We MUST implement some
+	// equivalent of that here before we start using this codepath as part of
+	// "tofu init" to avoid reintroducing the security problem of remote modules
+	// being able to send the contents of arbitrary files from disk to a
+	// server they control as a side-effect of fetching a child module package.
+
 	internalGlue := &preparationGlue{
 		providers:    c.evalContext.Providers,
 		provisioners: c.evalContext.Provisioners,
