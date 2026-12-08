@@ -134,7 +134,7 @@ You can correct this by removing references to sensitive values, or by carefully
 			Subject:  r.ErrorMessageValuer.ValueSourceRange().ToHCL().Ptr(),
 		})
 	}
-	if errMsg != "" {
+	if errMsg != "" || err != nil {
 		return errMsg, diags
 	}
 	// TODO: Handle "deprecated" marks, adding any deprecation-related
