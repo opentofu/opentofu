@@ -471,11 +471,12 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 	}
 	ty := schema.Block.ImpliedType().WithoutOptionalAttributesDeep()
 
-	var currentVal, desiredVal cty.Value
+	var currentVal, currentIdentity, desiredVal cty.Value
 	var currentPrivate []byte
 	if req.Current.Value != cty.NilVal {
 		currentVal = req.Current.Value
 		currentPrivate = req.Current.Private
+		currentIdentity = req.Current.Identity
 	} else {
 		currentVal = cty.NullVal(ty)
 	}
@@ -512,6 +513,7 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 			TypeName:         rt.typeName,
 			PriorState:       currentValUnmarked,
 			PriorPrivate:     currentPrivate,
+			PriorIdentity:    currentIdentity,
 			Config:           desiredValUnmarked,
 			ProposedNewState: proposedValUnmarked,
 		})
@@ -527,6 +529,7 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 
 	plannedValUnmarked := resp.PlannedState
 	plannedPrivate := resp.PlannedPrivate
+	plannedIdentity := resp.PlannedIdentity
 	if errs := objchange.AssertPlanValid(schema.Block, currentValUnmarked, desiredValUnmarked, plannedValUnmarked); len(errs) > 0 {
 		if resp.LegacyTypeSystem {
 			// The shimming of the old type system in the legacy SDK is not precise
@@ -603,15 +606,15 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 	plannedVal = objchange.MarkPendingChanges(schema.Block, currentVal, plannedVal, dispAddr.InstanceAddr)
 
 	return &ManagedResourcePlanResponse{
-		Current: ValueWithPrivate{
+		Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 			Value:   currentVal,
 			Private: currentPrivate,
-		},
+		}, currentIdentity},
 		DesiredValue: desiredVal,
-		Planned: ValueWithPrivate{
+		Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 			Value:   plannedVal,
 			Private: plannedPrivate,
-		},
+		}, plannedIdentity},
 		RequiresReplace: requiresReplace,
 	}, diags
 }
@@ -680,8 +683,8 @@ type ManagedResourcePlanRequest struct {
 	// operation.
 	//
 	// When planning to create a new object, this should be set to the zero
-	// value of [ValueWithPrivate].
-	Current ValueWithPrivate
+	// value of [ManagedResourceStateWithIdentity].
+	Current ManagedResourceStateWithIdentity
 
 	// DesiredValue is a value representing the desired state for the
 	// object, which is typically the result of evaluating the arguments
@@ -709,7 +712,7 @@ type ManagedResourcePlanResponse struct {
 	// Current echoes back the value given in the corresponding request field,
 	// possibly with some normalization such as transforming an absent value
 	// into null.
-	Current ValueWithPrivate
+	Current ManagedResourceStateWithIdentity
 
 	// DesiredValue echoes back the value  given in the corresponding request
 	// field, possibly with some normalization such as transforming an absent
@@ -736,7 +739,7 @@ type ManagedResourcePlanResponse struct {
 	// the request's "Current" value to determine whether any changes are
 	// actually needed, taking no action at all if this value equals the
 	// current value.
-	Planned ValueWithPrivate
+	Planned ManagedResourceStateWithIdentity
 
 	// RequiresReplace describes paths within the planned value whose changes
 	// require this change to be handled as a "replace" rather than as an

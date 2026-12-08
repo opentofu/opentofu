@@ -229,7 +229,9 @@ func (p *planContext) managedResourceChangesBetweenUpgradeAndRefresh(ctx context
 		}
 
 		oldVal := obj.UpgradedValue
+		oldIdentity := obj.UpgradedIdentity
 		newVal := obj.RefreshedValue
+		newIdentity := obj.UpgradedIdentity
 
 		if oldVal.RawEquals(newVal) && addr.Equal(prevRunAddr) {
 			// No drift if the two values are semantically equivalent
@@ -256,13 +258,6 @@ func (p *planContext) managedResourceChangesBetweenUpgradeAndRefresh(ctx context
 			action = plans.NoOp
 		}
 
-		/* TODO identity
-		oldObjIdentity := oldIS.Identity
-		var newObjIdentity cty.Value
-		if newObj != nil {
-			newObjIdentity = newIS.Identity
-		}*/
-
 		providerInst := obj.ProviderInst
 		change := &plans.ResourceInstanceChange{
 			Addr:        addr,
@@ -277,11 +272,11 @@ func (p *planContext) managedResourceChangesBetweenUpgradeAndRefresh(ctx context
 				Alias:    providerInst.Config.Config.Alias,
 			},
 			Change: plans.Change{
-				Action: action,
-				Before: oldVal,
-				After:  newVal,
-				//BeforeIdentity: oldObjIdentity,
-				//AfterIdentity:  newObjIdentity,
+				Action:         action,
+				Before:         oldVal,
+				After:          newVal,
+				BeforeIdentity: oldIdentity,
+				AfterIdentity:  newIdentity,
 			},
 		}
 
