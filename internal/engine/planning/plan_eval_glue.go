@@ -254,7 +254,10 @@ func (p *planGlue) planOrphanResourceInstance(ctx context.Context, addr addrs.Ab
 		diags = diags.Append(fmt.Errorf("the planning engine does not support %s; this is a bug in OpenTofu", mode))
 		return diags
 	}
-	p.planCtx.resourceInstObjs.Put(obj)
+	if obj != nil {
+		// Can be nil if moved
+		p.planCtx.resourceInstObjs.Put(obj)
+	}
 	return diags
 }
 
