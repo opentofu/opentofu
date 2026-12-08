@@ -21,7 +21,9 @@ import (
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/instances"
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/configgraph"
+	"github.com/opentofu/opentofu/internal/lang/evalchecks"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
+	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
 
@@ -86,21 +88,34 @@ func compileInstanceSelectorCount(_ context.Context, addr fmt.Stringer, countVal
 				return exprs.Unknown[configgraph.InstancesSeq](), diags
 			}
 
-			countVal, marks := countVal.Unmark()
+			countVal, countMarks := countVal.Unmark()
+
+			// We do not allow ephemeral values in the count value
+			if _, ok := countMarks[marks.Ephemeral]; ok {
+				diags = diags.Append(&hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  "Invalid count argument",
+					Detail:   "Ephemeral values, or values derived from ephemeral values, cannot be used as count arguments. If used, the ephemeral value could be exposed as a resource instance key.",
+					//Subject:    expr.Range().Ptr(),
+					//Expression: expr,
+					Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
+				})
+				return exprs.Unknown[configgraph.InstancesSeq](), diags
+			}
 
 			depMarks, moreDiags := deps.Marks(ctx)
 			diags = diags.Append(moreDiags)
 			if len(depMarks) != 0 {
-				if marks == nil {
-					marks = make(cty.ValueMarks)
+				if countMarks == nil {
+					countMarks = make(cty.ValueMarks)
 				}
-				maps.Copy(marks, depMarks)
+				maps.Copy(countMarks, depMarks)
 			}
 
 			countVal, err := convert.Convert(countVal, cty.Number)
 			if err == nil && !countVal.IsKnown() {
 				// We will still report what marks we found on the unknown value.
-				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(marks), diags
+				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(countMarks), diags
 			}
 			if err == nil && countVal.IsNull() {
 				err = errors.New("must not be null")
@@ -131,7 +146,7 @@ func compileInstanceSelectorCount(_ context.Context, addr fmt.Stringer, countVal
 					Detail:   fmt.Sprintf("Unsuitable value for the \"count\" meta-argument: %s.", tfdiags.FormatError(err)),
 					Subject:  configgraph.MaybeHCLSourceRange(countValuer.ValueSourceRange()),
 				})
-				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(marks), diags
+				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(countMarks), diags
 			}
 			// If we manage to get here then "count" is the desired number of
 			// instances, and so we'll yield incrementing integers up to
@@ -146,7 +161,7 @@ func compileInstanceSelectorCount(_ context.Context, addr fmt.Stringer, countVal
 					}
 				}
 			}
-			return exprs.Known(seq).WithMarks(marks), nil
+			return exprs.Known(seq).WithMarks(countMarks), nil
 		},
 	}
 }
@@ -217,15 +232,15 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 			if diags.HasErrors() {
 				return exprs.Unknown[configgraph.InstancesSeq](), diags
 			}
-			rawVal, marks := rawVal.Unmark()
+			rawVal, rawMarks := rawVal.Unmark()
 
 			depMarks, moreDiags := deps.Marks(ctx)
 			diags = diags.Append(moreDiags)
 			if len(depMarks) != 0 {
-				if marks == nil {
-					marks = make(cty.ValueMarks)
+				if rawMarks == nil {
+					rawMarks = make(cty.ValueMarks)
 				}
-				maps.Copy(marks, depMarks)
+				maps.Copy(rawMarks, depMarks)
 			}
 
 			if rawVal.IsNull() {
@@ -240,7 +255,7 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 					// to this result. (This is true for all of the other
 					// diagnostics based on rawVal below, too.)
 				})
-				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(marks), diags
+				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
 			}
 
 			typ := rawVal.Type()
@@ -248,7 +263,7 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 			// This is a weird hack for allowTuple (import)
 			if allowTuple && typ.IsTupleType() {
 				if !rawVal.IsKnown() {
-					return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(marks), diags
+					return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
 				}
 				obj := map[string]cty.Value{}
 				for i, v := range rawVal.AsValueSlice() {
@@ -272,10 +287,10 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 						Detail:   "When using a set with for_each, the element type must be string because the element values will be used as instance keys. To work with collections of values of other types, use a map instead.",
 						Subject:  forEachValuer.ValueSourceRange().ToHCL().Ptr(),
 					})
-					return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(marks), diags
+					return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
 				}
 				if !rawVal.IsWhollyKnown() {
-					return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(marks), diags
+					return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
 				}
 				// For sets it's also possible for an author to provide a null
 				// element, so we need to screen for that and reject it here
@@ -289,12 +304,12 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 							Detail:   "When using a set with for_each, a null element is not allowed because the element values will be used as instance keys.",
 							Subject:  forEachValuer.ValueSourceRange().ToHCL().Ptr(),
 						})
-						return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(marks), diags
+						return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
 					}
 				}
 			} else if typ.IsMapType() {
 				if !rawVal.IsKnown() {
-					return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(marks), diags
+					return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
 				}
 			} else if typ.IsObjectType() {
 				// An object type is always acceptable, because in that case
@@ -316,13 +331,13 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 							}
 						}
 					}
-					return exprs.Known(seq).WithMarks(marks), nil
+					return exprs.Known(seq).WithMarks(rawMarks), nil
 
 				}
 			} else if typ.Equals(cty.DynamicPseudoType) {
 				// If we don't even know the type then we have to just assume
 				// it'll become something valid in a later phase.
-				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(marks), diags
+				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
 			} else {
 				diags = diags.Append(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
@@ -330,7 +345,37 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 					Detail:   "The for_each value must be either a mapping or a set of strings.",
 					Subject:  forEachValuer.ValueSourceRange().ToHCL().Ptr(),
 				})
-				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(marks), diags
+				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
+			}
+
+			for keyVal := range rawVal.Elements() {
+				// If a whole map is marked, or a set contains marked values (which means the set is then marked)
+				// give an error diagnostic as this value cannot be used in for_each
+				if keyVal.HasMark(marks.Sensitive) {
+					diags = diags.Append(&hcl.Diagnostic{
+						Severity: hcl.DiagError,
+						Summary:  "Invalid for_each argument",
+						Detail:   "Sensitive values, or values derived from sensitive values, cannot be used as for_each arguments. If used, the sensitive value could be exposed as a resource instance key.",
+						//Subject:     expr.Range().Ptr(),
+						//Expression:  expr,
+						//EvalContext: hclCtx,
+						Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
+					})
+				}
+				if keyVal.HasMark(marks.Ephemeral) {
+					diags = diags.Append(&hcl.Diagnostic{
+						Severity: hcl.DiagError,
+						Summary:  errSummary,
+						Detail:   "Ephemeral values, or values derived from ephemeral values, cannot be used as for_each arguments. If used, the ephemeral value could be exposed as a resource instance key.",
+						//Subject:     expr.Range().Ptr(),
+						//Expression:  expr,
+						//EvalContext: hclCtx,
+						Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
+					})
+				}
+			}
+			if diags.HasErrors() {
+				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
 			}
 
 			// For all of the types we accepted above, cty.Value.Elements
@@ -351,7 +396,7 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 					}
 				}
 			}
-			return exprs.Known(seq).WithMarks(marks), nil
+			return exprs.Known(seq).WithMarks(rawMarks), nil
 		},
 	}
 }

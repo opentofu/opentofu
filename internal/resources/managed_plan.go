@@ -94,7 +94,7 @@ func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResour
 
 	targetValue = targetValue.MarkWithPaths(marks.CombinePathValueMarks(
 		req.ValueMarks,
-		schema.Block.ValueMarks(targetValue, nil, nil),
+		schema.Block.ValueMarks(targetValue, nil, new(dispAddr.InstanceAddr)),
 	))
 
 	return &ManagedResourceStateWithIdentity{
@@ -178,7 +178,7 @@ func (rt *ManagedResourceType) UpgradeState(ctx context.Context, req *ManagedRes
 
 	upgradedValue = upgradedValue.MarkWithPaths(marks.CombinePathValueMarks(
 		req.ValueMarks,
-		schema.Block.ValueMarks(upgradedValue, nil, nil),
+		schema.Block.ValueMarks(upgradedValue, nil, new(dispAddr.InstanceAddr)),
 	))
 
 	var newIdentity cty.Value
@@ -347,7 +347,7 @@ func (rt *ManagedResourceType) ImportState(ctx context.Context, req *ManagedReso
 
 	importedValue = importedValue.MarkWithPaths(marks.CombinePathValueMarks(
 		req.ConfigValueMarks,
-		schema.Block.ValueMarks(importedValue, nil, nil),
+		schema.Block.ValueMarks(importedValue, nil, new(dispAddr.InstanceAddr)),
 	))
 
 	return &ManagedResourceStateWithIdentity{
@@ -430,7 +430,7 @@ func (rt *ManagedResourceType) RefreshState(ctx context.Context, req *ManagedRes
 	// previous value to preserve user-marked values, for example: someone passing a sensitive arg to a non-sensitive
 	// prop on a resource
 	// Deprecated marks are not added here (..., nil, false)
-	marks := marks.CombinePathValueMarks(priorPaths, schema.Block.ValueMarks(newState, nil, nil))
+	marks := marks.CombinePathValueMarks(priorPaths, schema.Block.ValueMarks(newState, nil, new(dispAddr.InstanceAddr)))
 	newState = newState.MarkWithPaths(marks)
 
 	return &ManagedResourceStateWithIdentity{
@@ -598,7 +598,7 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 
 	plannedVal := plannedValUnmarked.MarkWithPaths(marks.CombinePathValueMarks(
 		desiredMarks,
-		schema.Block.ValueMarks(plannedValUnmarked, nil, nil),
+		schema.Block.ValueMarks(plannedValUnmarked, nil, new(dispAddr.InstanceAddr)),
 	))
 
 	// This mark is needed for data resources downstream, which

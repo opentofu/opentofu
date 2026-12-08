@@ -120,6 +120,22 @@ You can correct this by removing references to sensitive values, or by carefully
 		})
 		errMsg = "This check failed, but has an invalid error message as described in the other accompanying messages."
 	}
+	if err == nil && rawResult.HasMark(marks.Ephemeral) {
+		// TODO: Also annotate the diagnostic with the "caused by ephemeral"
+		// annotation, so that the diagnostic renderer can describe where
+		// the sensitive values might have come from.
+		diags = diags.Append(&hcl.Diagnostic{
+			Severity: hcl.DiagWarning,
+			Summary:  "Error message refers to ephemeral values",
+			Detail: `The error expression used to explain this condition refers to ephemeral values, so OpenTofu will not display the resulting message.
+
+You can correct this by removing references to ephemeral values or by utilizing the builtin ephemeralasnull() function.`,
+			Subject: r.ErrorMessageValuer.ValueSourceRange().ToHCL().Ptr(),
+			//Expression:  expr,
+			//EvalContext: hclCtx,
+		})
+		errMsg = "This check failed, but has an invalid error message as described in the other accompanying messages."
+	}
 	if err == nil && !rawResult.IsKnown() {
 		err = fmt.Errorf("derived from value that is not yet known")
 		// TODO: Also annotate the diagnostic with the "caused by unknown"
