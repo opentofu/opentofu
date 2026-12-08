@@ -1208,8 +1208,6 @@ func TestContext2Apply_createBeforeDestroy_hook(t *testing.T) {
 
 // Test that we can perform an apply with CBD in a count with deposed instances.
 func TestContext2Apply_createBeforeDestroy_deposedCount(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTaint)
-
 	m := testModule(t, "apply-cbd-count")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -1645,8 +1643,6 @@ func testContext2Apply_destroyDependsOnStateOnlyModule(t *testing.T, state *stat
 }
 
 func TestContext2Apply_dataBasic(t *testing.T) {
-	SkipExperimental(t, ExperimentalBugDataResource)
-
 	m := testModule(t, "apply-data-basic")
 	p := testProvider("null")
 	p.PlanResourceChangeFn = testDiffFn
@@ -2303,7 +2299,6 @@ func TestContext2Apply_countDecrease(t *testing.T) {
 }
 
 func TestContext2Apply_countDecreaseToOneX(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureMoved)
 	m := testModule(t, "apply-count-dec-one")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -2424,7 +2419,6 @@ func TestContext2Apply_countDecreaseToOneCorrupted(t *testing.T) {
 		if got, want := change.Action, plans.Delete; got != want {
 			t.Errorf("wrong action for instance zero %s; want %s", got, want)
 		}
-		SkipExperimental(t, ExperimentalFeatureActionReason)
 		if got, want := change.ActionReason, plans.ResourceInstanceDeleteBecauseWrongRepetition; got != want {
 			t.Errorf("wrong action reason for instance zero %s; want %s", got, want)
 		}
@@ -2455,8 +2449,6 @@ func TestContext2Apply_countDecreaseToOneCorrupted(t *testing.T) {
 }
 
 func TestContext2Apply_countTainted(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTaint)
-
 	m := testModule(t, "apply-count-tainted")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -2890,8 +2882,6 @@ module.child:
 }
 
 func TestContext2Apply_orphanResource(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureChecks)
-
 	// This is a two-step test:
 	// 1. Apply a configuration with resources that have count set.
 	//    This should place the empty resource object in the state to record
@@ -2984,8 +2974,6 @@ func TestContext2Apply_orphanResource(t *testing.T) {
 }
 
 func TestContext2Apply_moduleOrphanInheritAlias(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureChanges)
-
 	m := testModule(t, "apply-module-provider-inherit-alias-orphan")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -3037,7 +3025,6 @@ func TestContext2Apply_moduleOrphanInheritAlias(t *testing.T) {
 		// This should ideally be ResourceInstanceDeleteBecauseNoModule, but
 		// the codepath deciding this doesn't currently have enough information
 		// to differentiate, and so this is a compromise.
-		SkipExperimental(t, ExperimentalFeatureActionReason)
 		expected := plans.ResourceInstanceDeleteBecauseNoResourceConfig
 		if experimentalRuntimeEnabled() {
 			// Fixed in the new runtime
@@ -3244,8 +3231,6 @@ func TestContext2Apply_moduleProviderAlias(t *testing.T) {
 }
 
 func TestContext2Apply_moduleProviderAliasTargets(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-module-provider-alias")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -3435,8 +3420,6 @@ func TestContext2Apply_moduleBool(t *testing.T) {
 // Tests that a module can be targeted and everything is properly created.
 // This adds to the plan test to also just verify that apply works.
 func TestContext2Apply_moduleTarget(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "plan-targeted-cross-module")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -4825,7 +4808,6 @@ func TestContext2Apply_errorDestroy_createBeforeDestroy(t *testing.T) {
 		t.Fatal("should have error")
 	}
 
-	SkipExperimental(t, ExperimentalBugTaintOnCreateFail)
 	actual := strings.TrimSpace(state.String())
 	expected := strings.TrimSpace(testTofuApplyErrorDestroyCreateBeforeDestroyStr)
 	if actual != expected {
@@ -4905,7 +4887,6 @@ func TestContext2Apply_multiDepose_createBeforeDestroy(t *testing.T) {
 		t.Fatal("should have error")
 	}
 
-	SkipExperimental(t, ExperimentalBugTaintOnCreateFail)
 	checkStateString(t, state, `
 aws_instance.web: (1 deposed)
   ID = bar
@@ -5364,8 +5345,6 @@ aws_instance.foo:
 
 // Verify destroy provisioners are not run for tainted instances.
 func TestContext2Apply_provisionerDestroyTainted(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTaint)
-
 	m := testModule(t, "apply-provisioner-destroy")
 	p := testProvider("aws")
 	pr := testProvisioner()
@@ -6268,8 +6247,6 @@ func TestContext2Apply_destroyWithModuleVariableAndCount(t *testing.T) {
 }
 
 func TestContext2Apply_destroyTargetWithModuleVariableAndCount(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-destroy-mod-var-and-count")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -6414,8 +6391,6 @@ func TestContext2Apply_destroyWithModuleVariableAndCountNested(t *testing.T) {
 }
 
 func TestContext2Apply_destroyOutputs(t *testing.T) {
-	SkipExperimental(t, ExperimentalBugDataResource)
-
 	m := testModule(t, "apply-destroy-outputs")
 	p := testProvider("test")
 	p.PlanResourceChangeFn = testDiffFn
@@ -6565,7 +6540,6 @@ func TestContext2Apply_destroyTaintedProvisioner(t *testing.T) {
 }
 
 func TestContext2Apply_error(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureErrorHandling)
 	errored := false
 
 	m := testModule(t, "apply-error")
@@ -6823,8 +6797,6 @@ func TestContext2Apply_errorUpdateNullNew(t *testing.T) {
 }
 
 func TestContext2Apply_errorPartial(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureErrorHandling)
-
 	errored := false
 
 	m := testModule(t, "apply-error")
@@ -6904,7 +6876,6 @@ func TestContext2Apply_hook(t *testing.T) {
 	if !h.PostApplyCalled {
 		t.Fatal("should be called")
 	}
-	SkipExperimental(t, ExperimentalBugStateUpdateHook)
 	if !h.PostStateUpdateCalled {
 		t.Fatalf("should call post state update")
 	}
@@ -6948,7 +6919,6 @@ func TestContext2Apply_hookOrphan(t *testing.T) {
 	if !h.PostApplyCalled {
 		t.Fatal("should be called")
 	}
-	SkipExperimental(t, ExperimentalBugStateUpdateHook)
 	if !h.PostStateUpdateCalled {
 		t.Fatalf("should call post state update")
 	}
@@ -7139,8 +7109,6 @@ func TestContext2Apply_outputMultiIndex(t *testing.T) {
 }
 
 func TestContext2Apply_taintX(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTaint)
-
 	m := testModule(t, "apply-taint")
 	p := testProvider("aws")
 	// destroyCount tests against regression of
@@ -7202,8 +7170,6 @@ func TestContext2Apply_taintX(t *testing.T) {
 }
 
 func TestContext2Apply_taintDep(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTaint)
-
 	m := testModule(t, "apply-taint-dep")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -7257,7 +7223,7 @@ func TestContext2Apply_taintDep(t *testing.T) {
 }
 
 func TestContext2Apply_taintDepRequiresNew(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTaint, ExperimentalFlagUnknown)
+	SkipExperimental(t, ExperimentalFlagUnknown)
 
 	m := testModule(t, "apply-taint-dep-requires-new")
 	p := testProvider("aws")
@@ -7312,8 +7278,6 @@ func TestContext2Apply_taintDepRequiresNew(t *testing.T) {
 }
 
 func TestContext2Apply_targeted(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-targeted")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -7354,8 +7318,6 @@ aws_instance.foo:
 }
 
 func TestContext2Apply_targetedCount(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-targeted-count")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -7398,8 +7360,6 @@ aws_instance.foo.2:
 }
 
 func TestContext2Apply_targetedCountIndex(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-targeted-count")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -7434,8 +7394,6 @@ aws_instance.foo.1:
 }
 
 func TestContext2Apply_targetedDestroy(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "destroy-targeted")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -7527,8 +7485,6 @@ func TestContext2Apply_targetedDestroy(t *testing.T) {
 }
 
 func TestContext2Apply_targetedDestroyCountDeps(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-destroy-targeted-count")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -7581,8 +7537,6 @@ func TestContext2Apply_targetedDestroyCountDeps(t *testing.T) {
 
 // https://github.com/hashicorp/terraform/issues/4462
 func TestContext2Apply_targetedDestroyModule(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-targeted-module")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -7664,8 +7618,6 @@ module.child:
 }
 
 func TestContext2Apply_targetedDestroyCountIndex(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-targeted-count")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -7759,8 +7711,6 @@ aws_instance.foo.1:
 }
 
 func TestContext2Apply_targetedModule(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-targeted-module")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -7810,8 +7760,6 @@ module.child:
 
 // GH-1858
 func TestContext2Apply_targetedModuleDep(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-targeted-module-dep")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -7886,8 +7834,6 @@ module.child:
 // GH-10911 untargeted outputs should not be in the graph, and therefore
 // not execute.
 func TestContext2Apply_targetedModuleUnrelatedOutputs(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-targeted-module-unrelated-outputs")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -7958,8 +7904,6 @@ module.child2:
 }
 
 func TestContext2Apply_targetedModuleResource(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-targeted-module-resource")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -8002,8 +7946,6 @@ module.child:
 }
 
 func TestContext2Apply_targetedResourceOrphanModule(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-targeted-resource-orphan-module")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -8058,8 +8000,6 @@ module.parent:
 }
 
 func TestContext2Apply_unknownAttribute(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTaint)
-
 	m := testModule(t, "apply-unknown")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = func(req providers.PlanResourceChangeRequest) (resp providers.PlanResourceChangeResponse) {
@@ -8593,8 +8533,6 @@ template_file.parent.0:
 }
 
 func TestContext2Apply_targetedWithTaintedInState(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
 	p.ApplyResourceChangeFn = testApplyFn
@@ -8926,8 +8864,6 @@ func TestContext2Apply_destroyNestedModuleWithAttrsReferencingResource(t *testin
 // If a data source explicitly depends on another resource, it's because we need
 // that resource to be applied first.
 func TestContext2Apply_dataDependsOn(t *testing.T) {
-	SkipExperimental(t, ExperimentalBugDataResource)
-
 	p := testProvider("null")
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
@@ -9110,8 +9046,6 @@ func TestContext2Apply_tofuWorkspace(t *testing.T) {
 
 // verify that multiple config references only create a single depends_on entry
 func TestContext2Apply_multiRef(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-multi-ref")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -9136,8 +9070,6 @@ func TestContext2Apply_multiRef(t *testing.T) {
 }
 
 func TestContext2Apply_targetedModuleRecursive(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget)
-
 	m := testModule(t, "apply-targeted-module-recursive")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
@@ -9578,8 +9510,6 @@ func TestContext2Apply_plannedDestroyInterpolatedCount(t *testing.T) {
 }
 
 func TestContext2Apply_scaleInMultivarRef(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureMoved)
-
 	m := testModule(t, "apply-resource-scale-in")
 
 	p := testProvider("aws")
@@ -9642,7 +9572,6 @@ func TestContext2Apply_scaleInMultivarRef(t *testing.T) {
 			t.Errorf("wrong action for %s %s; want %s", addr, got, want)
 		}
 		// Note: by skipping here, we still check for the errors and failures above!
-		SkipExperimental(t, ExperimentalFeatureActionReason)
 		if got, want := change.ActionReason, plans.ResourceInstanceDeleteBecauseCountIndex; got != want {
 			t.Errorf("wrong action reason for %s %s; want %s", addr, got, want)
 		}
@@ -9999,7 +9928,7 @@ func TestContext2Apply_moduleReplaceCycle(t *testing.T) {
 }
 
 func TestContext2Apply_destroyDataCycle(t *testing.T) {
-	SkipExperimental(t, ExperimentalBugDataResource, ExperimentalBugDataDestroyAndRead)
+	SkipExperimental(t, ExperimentalBugDataDestroyAndRead)
 
 	m, snap := testModuleWithSnapshot(t, "apply-destroy-data-cycle")
 	p := testProvider("null")
@@ -10127,8 +10056,6 @@ func TestContext2Apply_destroyDataCycle(t *testing.T) {
 }
 
 func TestContext2Apply_taintedDestroyFailure(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTaint)
-
 	m := testModule(t, "apply-destroy-tainted")
 	p := testProvider("test")
 	p.PlanResourceChangeFn = testDiffFn
@@ -10588,8 +10515,6 @@ resource "aws_instance" "cbd" {
 }
 
 func TestContext2Apply_moduleDependsOn(t *testing.T) {
-	SkipExperimental(t, ExperimentalBugDataResource) // Requires data dependency status tracking
-
 	m := testModule(t, "apply-module-depends-on")
 
 	p := testProvider("test")
@@ -11053,7 +10978,7 @@ locals {
 // Ensure that we can destroy when a provider references a resource that will
 // also be destroyed
 func TestContext2Apply_destroyProviderReference(t *testing.T) {
-	SkipExperimental(t, ExperimentalBugDataResource, ExperimentalBugProviderDepsInExecgraph)
+	SkipExperimental(t, ExperimentalBugProviderDepsInExecgraph)
 
 	m, snap := testModuleWithSnapshot(t, "apply-destroy-provider-refs")
 
@@ -11497,8 +11422,6 @@ resource "test_resource" "c" {
 }
 
 func TestContext2Apply_variableSensitivity(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureSensitivity)
-
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 variable "sensitive_var" {
@@ -11609,8 +11532,6 @@ resource "test_resource" "foo" {
 }
 
 func TestContext2Apply_variableSensitivityPropagation(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureSensitivity)
-
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 variable "sensitive_map" {
@@ -11681,8 +11602,6 @@ resource "test_resource" "foo" {
 }
 
 func TestContext2Apply_variableSensitivityProviders(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureSensitivity)
-
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 resource "test_resource" "foo" {
@@ -11781,8 +11700,6 @@ resource "test_resource" "baz" {
 }
 
 func TestContext2Apply_variableSensitivityChange(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureSensitivity)
-
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 variable "sensitive_var" {
@@ -12301,8 +12218,6 @@ resource "test_instance" "a" {
 }
 
 func TestContext2Apply_dataSensitive(t *testing.T) {
-	SkipExperimental(t, ExperimentalBugDataResource)
-
 	m := testModule(t, "apply-data-sensitive")
 	p := testProvider("null")
 	p.PlanResourceChangeFn = testDiffFn
@@ -12389,8 +12304,6 @@ func TestContext2Apply_errorRestorePrivateData(t *testing.T) {
 }
 
 func TestContext2Apply_errorRestoreStatus(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTaint)
-
 	// empty config to remove our resource
 	m := testModuleInline(t, map[string]string{
 		"main.tf": "",

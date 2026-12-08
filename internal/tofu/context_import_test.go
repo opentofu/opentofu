@@ -306,7 +306,6 @@ func TestContextImport_multiInstanceProviderConfig(t *testing.T) {
 }
 
 func TestContextImport_importResourceWithSensitiveDataSource(t *testing.T) {
-	SkipExperimental(t, ExperimentalBugDataResource, ExperimentalFeatureSensitivity)
 	p := testProvider("aws")
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
@@ -1327,7 +1326,6 @@ resource "test_resource" "test" {
 }
 
 func TestContextImport_33572(t *testing.T) {
-	SkipExperimental(t, ExperimentalBugDataResource, ExperimentalFeatureChecks)
 	p := testProvider("aws")
 	m := testModule(t, "issue-33572")
 
@@ -1462,8 +1460,6 @@ aws_instance_thing.foo-1:
 `
 
 func TestContextImport_multiInstanceProviderIdentity(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	// This test verifies that identity-based import blocks correctly resolve
 	// the provider instance key when the provider uses for_each and also an alias.
 

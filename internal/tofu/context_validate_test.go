@@ -2193,8 +2193,6 @@ resource "aws_instance" "test" {
 }
 
 func TestContext2Validate_precondition_badCondition(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureCondition)
-
 	p := testProvider("aws")
 	p.GetProviderSchemaResponse = getProviderSchemaResponseFromProviderSchema(&ProviderSchema{
 		ResourceTypes: map[string]*configschema.Block{
@@ -2241,8 +2239,6 @@ resource "aws_instance" "test" {
 }
 
 func TestContext2Validate_precondition_badErrorMessage(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureCondition)
-
 	p := testProvider("aws")
 	p.GetProviderSchemaResponse = getProviderSchemaResponseFromProviderSchema(&ProviderSchema{
 		ResourceTypes: map[string]*configschema.Block{
@@ -2327,8 +2323,6 @@ resource "aws_instance" "test" {
 }
 
 func TestContext2Validate_postcondition_badCondition(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureCondition)
-
 	p := testProvider("aws")
 	p.GetProviderSchemaResponse = getProviderSchemaResponseFromProviderSchema(&ProviderSchema{
 		ResourceTypes: map[string]*configschema.Block{
@@ -2381,8 +2375,6 @@ resource "aws_instance" "test" {
 }
 
 func TestContext2Validate_postcondition_badErrorMessage(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureCondition)
-
 	p := testProvider("aws")
 	p.GetProviderSchemaResponse = getProviderSchemaResponseFromProviderSchema(&ProviderSchema{
 		ResourceTypes: map[string]*configschema.Block{
@@ -2425,7 +2417,6 @@ resource "aws_instance" "test" {
 
 func TestContext2Validate_precondition_count(t *testing.T) {
 	SkipExperimental(t, ExperimentalNewStrategyNeeded) // ForEach is correctly expanded during validate (if known)
-	SkipExperimental(t, ExperimentalFeatureCondition)
 
 	p := testProvider("aws")
 	p.GetProviderSchemaResponse = getProviderSchemaResponseFromProviderSchema(&ProviderSchema{
@@ -2704,8 +2695,6 @@ func TestContext2Validate_importWithForEachOnUnknown(t *testing.T) {
 }
 
 func TestContext2Validate_importIntoModuleResource(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	// This test checks that whenever an import is performed into a module resource
 	// the right context is used to evaluate the variables used in the "import" block.
 	// This was added to double check a bug that was discovered in [ImportResolver#ValidateImportIDs]

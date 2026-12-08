@@ -42,8 +42,6 @@ import (
 )
 
 func TestContext2Plan_removedDuringRefresh(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTaint, ExperimentalFeatureDriftedResource)
-
 	// This tests the situation where an object tracked in the previous run
 	// state has been deleted outside OpenTofu, which we should detect
 	// during the refresh step and thus ultimately produce a plan to recreate
@@ -429,8 +427,6 @@ resource "test_resource" "b" {
 }
 
 func TestContext2Plan_resourceChecksInExpandedModule(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureChecks)
-
 	// When a resource is in a nested module we have two levels of expansion
 	// to do: first expand the module the resource is declared in, and then
 	// expand the resource itself.
@@ -554,7 +550,7 @@ func TestContext2Plan_resourceChecksInExpandedModule(t *testing.T) {
 }
 
 func TestContext2Plan_dataResourceChecksManagedResourceChange(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureChanges, ExperimentalBugDataResource, ExperimentalFeatureChecks, ExperimentalChangeDependencies)
+	SkipExperimental(t, ExperimentalChangeDependencies)
 	// This test relies on imprecise dependencies for PendingChanges (and passing through locals which might be a bug in the new runtime)
 
 	// This tests the situation where the remote system contains data that
@@ -760,8 +756,6 @@ data "test_data_source" "a" {
 }
 
 func TestContext2Plan_managedResourceChecksOtherManagedResourceChange(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureCondition)
-
 	// This tests the incorrect situation where a managed resource checks
 	// another managed resource indirectly via a data resource.
 	// This doesn't work because OpenTofu can't tell that the data resource
@@ -941,11 +935,6 @@ resource "test_resource" "b" {
 }
 
 func TestContext2Plan_destroyWithRefresh(t *testing.T) {
-	// At the time of writing this comment, the new runtime's planning engine
-	// only performs upgrade and refresh for desired resource instances, and
-	// not for orphan resource instances.
-	SkipExperimental(t, ExperimentalFeatureUpgradeUnwanted)
-
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 resource "test_object" "a" {
@@ -1072,8 +1061,6 @@ resource "test_object" "a" {
 }
 
 func TestContext2Plan_destroyWithRefresh_skipImport(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 resource "test_object" "a" {
@@ -1148,11 +1135,6 @@ import {
 }
 
 func TestContext2Plan_destroySkipRefresh(t *testing.T) {
-	// At the time of writing this comment, the new runtime's planning engine
-	// only performs upgrade and refresh for desired resource instances, and
-	// not for orphan resource instances.
-	SkipExperimental(t, ExperimentalFeatureUpgradeUnwanted)
-
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 resource "test_object" "a" {
@@ -1356,8 +1338,6 @@ provider "test" {
 }
 
 func TestContext2Plan_movedResourceBasic(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureMoved)
-
 	addrA := mustResourceInstanceAddr("test_object.a")
 	addrB := mustResourceInstanceAddr("test_object.b")
 	m := testModuleInline(t, map[string]string{
@@ -1432,8 +1412,6 @@ func constructProviderSchemaForTesting(attrs map[string]*configschema.Attribute)
 }
 
 func TestContext2Plan_movedResourceToDifferentType(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureMoved)
-
 	type test struct {
 		name          string
 		mockProvider  *MockProvider
@@ -1957,7 +1935,6 @@ func TestContext2Plan_movedResourceToDifferentType(t *testing.T) {
 
 			if tt.wantErrStr != "" {
 				if !diags.HasErrors() {
-					SkipExperimental(t, ExperimentalFeatureIdentity)
 					t.Fatalf("expected errors, got none")
 				}
 				if got, want := diags.Err().Error(), tt.wantErrStr; !strings.Contains(got, want) {
@@ -2000,7 +1977,6 @@ func TestContext2Plan_movedResourceToDifferentProvider(t *testing.T) {
 	// This tests a rare scenario where providers might
 	// change during a move, as brought up here:
 	// https://github.com/opentofu/opentofu/issues/4271
-	SkipExperimental(t, ExperimentalFeatureMoved)
 
 	type test struct {
 		name      string
@@ -2123,7 +2099,6 @@ func TestContext2Plan_movedResourceToDifferentProvider(t *testing.T) {
 }
 
 func TestContext2Plan_movedResourceToDifferentTypeWithTargetIdentity(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureIdentity)
 	m := testModuleInline(t, map[string]string{
 		"test.tf": `
 			terraform {
@@ -2231,7 +2206,6 @@ func TestContext2Plan_movedResourceToDifferentTypeWithTargetIdentity(t *testing.
 }
 
 func TestContext2Plan_movedResourceToDifferentTypeWithSourceAndTargetIdentity(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureIdentity)
 	m := testModuleInline(t, map[string]string{
 		"test.tf": `
 			terraform {
@@ -2358,8 +2332,6 @@ func TestContext2Plan_movedResourceToDifferentTypeWithSourceAndTargetIdentity(t 
 }
 
 func TestContext2Plan_movedResourceCollision(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureMoved)
-
 	addrNoKey := mustResourceInstanceAddr("test_object.a")
 	addrZeroKey := mustResourceInstanceAddr("test_object.a[0]")
 	m := testModuleInline(t, map[string]string{
@@ -2450,8 +2422,6 @@ OpenTofu has planned to destroy these objects. If OpenTofu's proposed changes ar
 			t.Errorf("wrong planned action\ngot:  %s\nwant: %s", got, want)
 		}
 
-		// Note: by skipping here, we still check for the errors and failures above!
-		SkipExperimental(t, ExperimentalFeatureActionReason)
 		if got, want := instPlan.ActionReason, plans.ResourceInstanceDeleteBecauseWrongRepetition; got != want {
 			t.Errorf("wrong action reason\ngot:  %s\nwant: %s", got, want)
 		}
@@ -2459,8 +2429,6 @@ OpenTofu has planned to destroy these objects. If OpenTofu's proposed changes ar
 }
 
 func TestContext2Plan_movedResourceCollisionDestroy(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureMoved)
-
 	// This is like TestContext2Plan_movedResourceCollision but intended to
 	// ensure we still produce the expected warning (and produce it only once)
 	// when we're creating a destroy plan, rather than a normal plan.
@@ -2583,8 +2551,6 @@ OpenTofu has planned to destroy these objects. If OpenTofu's proposed changes ar
 }
 
 func TestContext2Plan_movedResourceUntargeted(t *testing.T) {
-	// I did not see the "excludes" flag in experimental features, but that's used here, too.
-	SkipExperimental(t, ExperimentalFeatureMoved, ExperimentalFeatureTarget)
 	addrA := mustResourceInstanceAddr("test_object.a")
 	addrB := mustResourceInstanceAddr("test_object.b")
 	m := testModuleInline(t, map[string]string{
@@ -2939,8 +2905,6 @@ The -target and -exclude options are not for routine use, and are provided only 
 }
 
 func TestContext2Plan_movedResourceErrors(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureMoved)
-
 	type testChange struct {
 		addr        addrs.AbsResourceInstance
 		prevRunAddr addrs.AbsResourceInstance
@@ -3102,8 +3066,6 @@ func TestContext2Plan_movedResourceErrors(t *testing.T) {
 }
 
 func TestContext2Plan_untargetedResourceSchemaChange(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget, ExperimentalFeatureRefresh)
-
 	// an untargeted resource which requires a schema migration should not
 	// block planning due external changes in the plan.
 	addrA := mustResourceInstanceAddr("test_object.a")
@@ -3167,8 +3129,6 @@ resource "test_object" "b" {
 }
 
 func TestContext2Plan_excludedResourceSchemaChange(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget, ExperimentalFeatureRefresh)
-
 	// an excluded resource which requires a schema migration should not
 	// block planning due external changes in the plan.
 	addrA := mustResourceInstanceAddr("test_object.a")
@@ -3233,7 +3193,6 @@ resource "test_object" "b" {
 }
 
 func TestContext2Plan_movedResourceRefreshOnly(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureMoved, ExperimentalFeatureRefreshOnly, ExperimentalFeatureDriftedResource)
 	addrA := mustResourceInstanceAddr("test_object.a")
 	addrB := mustResourceInstanceAddr("test_object.b")
 	m := testModuleInline(t, map[string]string{
@@ -3306,8 +3265,6 @@ func TestContext2Plan_movedResourceRefreshOnly(t *testing.T) {
 }
 
 func TestContext2Plan_refreshOnlyMode(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefreshOnly)
-
 	addr := mustResourceInstanceAddr("test_object.a")
 
 	// The configuration, the prior state, and the refresh result intentionally
@@ -3517,7 +3474,6 @@ func TestContext2Plan_refreshOnlyMode_deposed(t *testing.T) {
 		}, nil),
 	})
 
-	SkipExperimental(t, ExperimentalFeatureRefreshOnly)
 	plan, diags := ctx.Plan(context.Background(), m, state, &PlanOpts{
 		Mode: plans.RefreshOnlyMode,
 	})
@@ -3579,8 +3535,6 @@ func TestContext2Plan_refreshOnlyMode_deposed(t *testing.T) {
 }
 
 func TestContext2Plan_refreshOnlyMode_orphan(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefreshOnly)
-
 	addr := mustAbsResourceAddr("test_object.a")
 
 	// The configuration, the prior state, and the refresh result intentionally
@@ -3727,8 +3681,6 @@ func TestContext2Plan_refreshOnlyMode_orphan(t *testing.T) {
 }
 
 func TestContext2Plan_invalidSensitiveModuleOutput(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureSensitivity)
-
 	m := testModuleInline(t, map[string]string{
 		"child/main.tf": `
 output "out" {
@@ -4200,8 +4152,6 @@ output "output" {
 }
 
 func TestContext2Plan_moduleImplicitMove(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureMoved)
-
 	// Modules are being moved implicitly to use the `enabled` field when nothing
 	// is declared on the block. Alternatively, they are implicitly being moved from
 	// using `enabled` as true or without declaring `enabled` to use count.
@@ -4211,7 +4161,6 @@ func TestContext2Plan_moduleImplicitMove(t *testing.T) {
 		prevAddr     addrs.AbsResourceInstance
 		config       *configs.Config
 		prevState    *states.State
-		skipFlags    []ExperimentalFlag
 	}{
 		"from count-module single-resource to enabled-module single-resource": {
 			config: testModuleInline(t, map[string]string{
@@ -4412,7 +4361,6 @@ func TestContext2Plan_moduleImplicitMove(t *testing.T) {
 					Status:    states.ObjectReady,
 				}, mustProviderConfig(`provider["registry.opentofu.org/hashicorp/test"]`), addrs.NoKey)
 			}),
-			skipFlags: []ExperimentalFlag{ExperimentalFeatureModuleEnabled},
 		},
 	}
 
@@ -4425,7 +4373,6 @@ func TestContext2Plan_moduleImplicitMove(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			SkipExperimental(t, test.skipFlags...)
 			plan, diags := ctx.Plan(context.Background(), test.config, test.prevState, DefaultPlanOpts)
 			if diags.HasErrors() {
 				t.Fatalf("unexpected errors\n%s", diags.Err().Error())
@@ -4453,8 +4400,6 @@ func TestContext2Plan_moduleImplicitMove(t *testing.T) {
 }
 
 func TestContext2Plan_resourcePreconditionPostcondition(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureCondition)
-
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 variable "boop" {
@@ -4744,8 +4689,6 @@ resource "test_resource" "a" {
 }
 
 func TestContext2Plan_dataSourcePreconditionPostcondition(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureCondition)
-
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 variable "boop" {
@@ -4838,7 +4781,6 @@ resource "test_resource" "a" {
 		}
 
 		addr := mustResourceInstanceAddr("data.test_data_source.a")
-		SkipExperimental(t, ExperimentalFeatureChecks)
 		if gotResult := plan.Checks.GetObjectResult(addr); gotResult == nil {
 			t.Errorf("no check result for %s", addr)
 		} else {
@@ -5027,7 +4969,6 @@ resource "test_resource" "a" {
 }
 
 func TestContext2Plan_outputPrecondition(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureChecks)
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 variable "boop" {
@@ -5231,7 +5172,6 @@ func TestContext2Plan_preconditionErrors(t *testing.T) {
 				t.Errorf("unexpected summary\ngot: %s\nwant to contain %q", got, want)
 			}
 
-			SkipExperimental(t, ExperimentalFeatureChecks)
 			for _, kv := range plan.Checks.ConfigResults.Elements() {
 				// All these are configuration or evaluation errors
 				if kv.Value.Status != checks.StatusError {
@@ -5243,8 +5183,6 @@ func TestContext2Plan_preconditionErrors(t *testing.T) {
 }
 
 func TestContext2Plan_preconditionSensitiveValues(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureCondition)
-
 	p := testProvider("test")
 	ctx := testContext2(t, &ContextOpts{
 		Plugins: plugins.NewLibrary(map[addrs.Provider]providers.Factory{
@@ -5815,7 +5753,6 @@ resource "test_object" "b" {
 }
 
 func TestContext2Plan_destroyPartialState(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureCondition)
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 resource "test_object" "a" {
@@ -6064,8 +6001,6 @@ resource "test_object" "a" {
 }
 
 func TestContext2Plan_importResourceBasic(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	addr := mustResourceInstanceAddr("test_object.a")
 
 	type TestConfiguration struct {
@@ -6164,7 +6099,6 @@ import {
 			if got, want := instPlan.ActionReason, plans.ResourceInstanceChangeNoReason; got != want {
 				t.Errorf("wrong action reason\ngot:  %s\nwant: %s", got, want)
 			}
-			SkipExperimental(t, ExperimentalFeatureImport)
 			if instPlan.Importing.ID != "123" {
 				t.Errorf("expected import change from \"123\", got non-import change")
 			}
@@ -6187,8 +6121,6 @@ import {
 }
 
 func TestContext2Plan_importUsingProviderDefinedFunction(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	p := testProvider("aws")
 
 	p.GetProviderSchemaResponse.Functions = map[string]providers.FunctionSpec{
@@ -6247,8 +6179,6 @@ resource "aws_instance" "foo" {
 }
 
 func TestContext2Plan_importToDynamicAddress(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	type TestConfiguration struct {
 		Description         string
 		ResolvedAddress     string
@@ -6502,7 +6432,6 @@ import {
 				if got, want := instPlan.ActionReason, plans.ResourceInstanceChangeNoReason; got != want {
 					t.Errorf("wrong action reason\ngot:  %s\nwant: %s", got, want)
 				}
-				SkipExperimental(t, ExperimentalFeatureImport)
 				if instPlan.Importing.ID != strconv.Itoa(importId) {
 					t.Errorf("expected import change from \"%d\", got non-import change", importId)
 				}
@@ -6526,8 +6455,6 @@ import {
 }
 
 func TestContext2Plan_importToInvalidDynamicAddress(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	type TestConfiguration struct {
 		Description         string
 		expectedError       string
@@ -6693,8 +6620,6 @@ import {
 }
 
 func TestContext2Plan_importForEach(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	type ImportResult struct {
 		ResolvedAddress string
 		ResolvedId      string
@@ -6862,7 +6787,6 @@ import {
 					if got, want := instPlan.ActionReason, plans.ResourceInstanceChangeNoReason; got != want {
 						t.Errorf("wrong action reason\ngot:  %s\nwant: %s", got, want)
 					}
-					SkipExperimental(t, ExperimentalFeatureImport)
 					if instPlan.Importing.ID != importResult.ResolvedId {
 						t.Errorf("expected import change from \"%s\", got non-import change", importResult.ResolvedId)
 					}
@@ -6881,8 +6805,6 @@ import {
 }
 
 func TestContext2Plan_importWithInvalidForEach(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	type TestConfiguration struct {
 		Description         string
 		expectedError       string
@@ -7197,8 +7119,6 @@ import {
 }
 
 func TestContext2Plan_importResourceAlreadyInState(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	addr := mustResourceInstanceAddr("test_object.a")
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
@@ -7277,8 +7197,6 @@ import {
 }
 
 func TestContext2Plan_importResourceUpdate(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	addr := mustResourceInstanceAddr("test_object.a")
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
@@ -7338,7 +7256,6 @@ import {
 		if got, want := instPlan.ActionReason, plans.ResourceInstanceChangeNoReason; got != want {
 			t.Errorf("wrong action reason\ngot:  %s\nwant: %s", got, want)
 		}
-		SkipExperimental(t, ExperimentalFeatureImport)
 		if instPlan.Importing.ID != "123" {
 			t.Errorf("expected import change from \"123\", got non-import change")
 		}
@@ -7346,8 +7263,6 @@ import {
 }
 
 func TestContext2Plan_importResourceReplace(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	addr := mustResourceInstanceAddr("test_object.a")
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
@@ -7409,7 +7324,6 @@ import {
 		if got, want := instPlan.Action, plans.DeleteThenCreate; got != want {
 			t.Errorf("wrong planned action\ngot:  %s\nwant: %s", got, want)
 		}
-		SkipExperimental(t, ExperimentalFeatureImport)
 		if instPlan.Importing.ID != "123" {
 			t.Errorf("expected import change from \"123\", got non-import change")
 		}
@@ -7510,8 +7424,6 @@ func TestContext2Plan_importIdVariable(t *testing.T) {
 }
 
 func TestContext2Plan_importIdReference(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	p := testProvider("aws")
 	m := testModule(t, "import-id-reference")
 	ctx := testContext2(t, &ContextOpts{
@@ -7545,8 +7457,6 @@ func TestContext2Plan_importIdReference(t *testing.T) {
 }
 
 func TestContext2Plan_importWithIdentityExpression(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	p := testProvider("test")
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
@@ -7793,8 +7703,6 @@ func TestContext2Plan_importIdModule(t *testing.T) {
 }
 
 func TestContext2Plan_importIdInvalidNull(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	p := testProvider("test")
 	m := testModule(t, "import-id-invalid-null")
 	ctx := testContext2(t, &ContextOpts{
@@ -7819,8 +7727,6 @@ func TestContext2Plan_importIdInvalidNull(t *testing.T) {
 }
 
 func TestContext2Plan_importIdInvalidUnknown(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	p := testProvider("test")
 	m := testModule(t, "import-id-invalid-unknown")
 	ctx := testContext2(t, &ContextOpts{
@@ -7868,8 +7774,6 @@ func TestContext2Plan_importIdInvalidUnknown(t *testing.T) {
 }
 
 func TestContext2Plan_importIntoModuleWithGeneratedConfig(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 import {
@@ -7926,7 +7830,6 @@ resource "test_object" "a" {
 		},
 	}
 
-	SkipExperimental(t, ExperimentalFeatureImportGenConfig)
 	plan, diags := ctx.Plan(context.Background(), m, states.NewState(), &PlanOpts{
 		Mode:               plans.NormalMode,
 		GenerateConfigPath: "generated.tf", // Actual value here doesn't matter, as long as it is not empty.
@@ -7955,8 +7858,6 @@ resource "test_object" "a" {
 }
 
 func TestContext2Plan_importIntoNonExistentConfiguration(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	type TestConfiguration struct {
 		Description         string
 		inlineConfiguration map[string]string
@@ -8128,8 +8029,6 @@ resource "test_object" "a" {
 }
 
 func TestContext2Plan_importDuplication(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	type TestConfiguration struct {
 		Description         string
 		inlineConfiguration map[string]string
@@ -8244,8 +8143,6 @@ import {
 }
 
 func TestContext2Plan_importResourceConfigGen(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	addr := mustResourceInstanceAddr("test_object.a")
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
@@ -8278,7 +8175,6 @@ import {
 		},
 	}
 
-	SkipExperimental(t, ExperimentalFeatureImportGenConfig)
 	plan, diags := ctx.Plan(context.Background(), m, states.NewState(), &PlanOpts{
 		Mode:               plans.NormalMode,
 		GenerateConfigPath: "generated.tf", // Actual value here doesn't matter, as long as it is not empty.
@@ -8324,8 +8220,6 @@ import {
 }
 
 func TestContext2Plan_importResourceConfigGenWithAlias(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	addr := mustResourceInstanceAddr("test_object.a")
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
@@ -8363,7 +8257,6 @@ import {
 		},
 	}
 
-	SkipExperimental(t, ExperimentalFeatureImportGenConfig)
 	plan, diags := ctx.Plan(context.Background(), m, states.NewState(), &PlanOpts{
 		Mode:               plans.NormalMode,
 		GenerateConfigPath: "generated.tf", // Actual value here doesn't matter, as long as it is not empty.
@@ -8410,8 +8303,6 @@ import {
 }
 
 func TestContext2Plan_importResourceConfigGenValidation(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	type TestConfiguration struct {
 		Description         string
 		inlineConfiguration map[string]string
@@ -8628,7 +8519,6 @@ resource "test_object" "a" {
 				}, nil),
 			})
 
-			SkipExperimental(t, ExperimentalFeatureImportGenConfig)
 			_, diags := ctx.Plan(context.Background(), m, states.NewState(), &PlanOpts{
 				Mode:               plans.NormalMode,
 				GenerateConfigPath: "generated.tf",
@@ -8656,8 +8546,6 @@ resource "test_object" "a" {
 }
 
 func TestContext2Plan_importResourceConfigGenExpandedResource(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 import {
@@ -8689,7 +8577,6 @@ import {
 		},
 	}
 
-	SkipExperimental(t, ExperimentalFeatureImportGenConfig)
 	_, diags := ctx.Plan(context.Background(), m, states.NewState(), &PlanOpts{
 		Mode:               plans.NormalMode,
 		GenerateConfigPath: "generated.tf",
@@ -8704,8 +8591,6 @@ import {
 
 // config generation still succeeds even when planning fails
 func TestContext2Plan_importResourceConfigGenWithError(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	addr := mustResourceInstanceAddr("test_object.a")
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
@@ -8742,7 +8627,6 @@ import {
 		},
 	}
 
-	SkipExperimental(t, ExperimentalFeatureImportGenConfig)
 	plan, diags := ctx.Plan(context.Background(), m, states.NewState(), &PlanOpts{
 		Mode:               plans.NormalMode,
 		GenerateConfigPath: "generated.tf", // Actual value here doesn't matter, as long as it is not empty.
@@ -8857,7 +8741,8 @@ func TestContext2Plan_providerForEachWithOrphanResourceInstanceNotUsingForEach(t
 }
 
 func TestContext2Plan_plannedState(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeaturePlannedState)
+	// We don't plan in building up a "plannedState" in the new runtime
+	SkipExperimental(t, ExperimentalNewStrategyNeeded)
 
 	addr := mustResourceInstanceAddr("test_object.a")
 	m := testModuleInline(t, map[string]string{
@@ -9474,7 +9359,7 @@ func TestContext2Plan_removedChildModuleForgetsResourceInGrandchildModule(t *tes
 }
 
 func TestContext2Plan_movedAndRemovedResourceAtTheSameTime(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureMoved, ExperimentalFeatureRemoved)
+	SkipExperimental(t, ExperimentalFeatureRemoved)
 
 	// This is the only scenario where the "moved" and "removed" blocks can
 	// coexist while referencing the same resource. In this case, the "moved" logic
@@ -9692,8 +9577,6 @@ func TestContext2Plan_removedModuleButModuleBlockStillExists(t *testing.T) {
 }
 
 func TestContext2Plan_importResourceWithSensitiveDataSource(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	addr := mustResourceInstanceAddr("test_object.b")
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
@@ -9888,9 +9771,6 @@ ephemeral "test_ephemeral_resource" "a" {
 
 	for _, mode := range []plans.Mode{plans.NormalMode, plans.RefreshOnlyMode} {
 		t.Run(mode.String(), func(t *testing.T) {
-			if mode == plans.RefreshOnlyMode {
-				SkipExperimental(t, ExperimentalFeatureRefreshOnly)
-			}
 			plan, diags := ctx.Plan(context.Background(), m, state, &PlanOpts{Mode: mode})
 			if diags.HasErrors() {
 				t.Fatalf("unexpected plan error: %s", diags)

@@ -235,7 +235,6 @@ func TestNodeModuleVariableConstraints(t *testing.T) {
 		assertNoDiagnostics(t, diags)
 
 		for _, addr := range checkableObjects {
-			SkipExperimental(t, ExperimentalFeatureChecks)
 			result := plan.Checks.GetObjectResult(addr)
 			if result == nil {
 				t.Fatalf("no check result for %s in the plan", addr)
