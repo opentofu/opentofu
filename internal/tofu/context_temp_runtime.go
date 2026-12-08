@@ -220,6 +220,10 @@ func (c *Context) newEnginePlan(ctx context.Context, config *configs.Config, pre
 		Excludes: opts.Excludes,
 	}
 
+	if prevRoundState == nil {
+		prevRoundState = states.NewState()
+	}
+
 	plan, moreDiags := planning.PlanChanges(ctx, newOpts, prevRoundState, configInst, plugins)
 	if plan != nil {
 		plan.Timestamp = timestamp
