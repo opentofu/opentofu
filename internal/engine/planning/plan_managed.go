@@ -227,6 +227,12 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		ret.UpgradedValue = prevState.Value
 		ret.UpgradedIdentity = prevState.Identity
 
+		// Prior to refresh, we need to set the refresh fields here
+		// This handles the case where Refresh never happens (errors or flag)
+		ret.RefreshedState = ret.UpgradedState
+		ret.RefreshedValue = ret.UpgradedValue
+		ret.RefreshedIdentity = ret.UpgradedIdentity
+
 		if prevStateInfo.isImplicit() {
 			// due to a quirk in how moves are handled,
 			// if it's an implied move, we save state
