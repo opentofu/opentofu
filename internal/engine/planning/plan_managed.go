@@ -17,6 +17,7 @@ import (
 	"github.com/opentofu/opentofu/internal/engine/internal/exec"
 	"github.com/opentofu/opentofu/internal/lang/eval"
 	"github.com/opentofu/opentofu/internal/lang/evalchecks"
+	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/plans"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
@@ -184,6 +185,11 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 	ret.PlaceholderValue, moreDiags = resourceType.NullValue(ctx)
 	diags = diags.Append(moreDiags)
 	if diags.HasErrors() {
+		return ret, diags
+	}
+
+	if exprs.IsEvalError(inst.ConfigVal) {
+		// Early return due to error, we have done as much as we reasonably can here
 		return ret, diags
 	}
 
