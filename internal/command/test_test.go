@@ -1438,7 +1438,7 @@ func TestTest_MockProviderValidation(t *testing.T) {
 		"test": {"1.0.0"},
 	})
 	defer closePS()
-
+	provider.Provider.ConfigureProviderCalled = true
 	provider.Provider.GetProviderSchemaResponse = &providers.GetProviderSchemaResponse{
 		Provider: providers.Schema{
 			Block: &configschema.Block{
