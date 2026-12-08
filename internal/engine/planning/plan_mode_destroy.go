@@ -64,7 +64,7 @@ func destroyPlan(ctx context.Context, opts *PlanOpts, prevRoundState *states.Sta
 
 	oracle, ctx, diags := configInst.BuildPlanningOracle(ctx, glue)
 	if diags.HasErrors() {
-		return &plans.Plan{Errored: true}, nil
+		return &plans.Plan{Errored: true, UIMode: opts.Mode}, diags
 	}
 	// Chicken and egg
 	glue.normalGlue.oracle = oracle
@@ -94,6 +94,7 @@ func destroyPlan(ctx context.Context, opts *PlanOpts, prevRoundState *states.Sta
 	diags = diags.Append(moreDiags)
 
 	plan, moreDiags := finalizePlan(ctx, intermediate, providers, checkReport)
+	plan.UIMode = opts.Mode
 	diags = diags.Append(moreDiags)
 	if diags.HasErrors() {
 		plan.Errored = true

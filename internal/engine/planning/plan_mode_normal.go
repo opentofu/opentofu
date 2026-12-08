@@ -48,7 +48,7 @@ func normalPlan(ctx context.Context, opts *PlanOpts, prevRoundState *states.Stat
 
 	oracle, ctx, diags := configInst.BuildPlanningOracle(ctx, glue)
 	if diags.HasErrors() {
-		return &plans.Plan{Errored: true}, nil
+		return &plans.Plan{Errored: true, UIMode: opts.Mode}, diags
 	}
 	// Chicken and egg
 	glue.oracle = oracle
@@ -80,6 +80,7 @@ func normalPlan(ctx context.Context, opts *PlanOpts, prevRoundState *states.Stat
 	diags = diags.Append(moreDiags)
 
 	plan, moreDiags := finalizePlan(ctx, intermediate, providers, checkReport)
+	plan.UIMode = opts.Mode
 	diags = diags.Append(moreDiags)
 	if diags.HasErrors() {
 		plan.Errored = true
