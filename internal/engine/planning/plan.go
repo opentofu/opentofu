@@ -96,9 +96,14 @@ func finalizePlan(ctx context.Context, intermediate *planContextResult, provider
 	refreshedStateSync.DiscardCheckResults()
 
 	for _, obj := range intermediate.ResourceInstanceObjects.All() {
-		writeAddr := obj.PrevRoundAddr
+		// Handle remove from old address
+		if !obj.MovedStateAddr.Equal(obj.UnmovedStateAddr) {
+			upgradedStateSync.RemoveResourceInstanceObjectFull(obj.UnmovedStateAddr, obj.ProviderInst)
+			refreshedStateSync.RemoveResourceInstanceObjectFull(obj.UnmovedStateAddr, obj.ProviderInst)
+		}
+
 		if obj.UpgradedState != nil {
-			upgradedStateSync.SetResourceInstanceObjectFull(writeAddr, obj.UpgradedState)
+			upgradedStateSync.SetResourceInstanceObjectFull(obj.MovedStateAddr, obj.UpgradedState)
 		}
 		if obj.RefreshedState != nil {
 			// There are some weird quirks in the old runtime that we are replicating here
@@ -124,9 +129,10 @@ func finalizePlan(ctx context.Context, intermediate *planContextResult, provider
 			obj.RefreshedState.Dependencies = slices.Collect(dependencies.All())
 			obj.RefreshedState.ConfigDependencies = slices.Collect(configDependencies.All())
 
-			refreshedStateSync.SetResourceInstanceObjectFull(writeAddr, obj.RefreshedState)
+			refreshedStateSync.SetResourceInstanceObjectFull(obj.MovedStateAddr, obj.RefreshedState)
+			// Handle potential old moved addr
 		} else {
-			refreshedStateSync.RemoveResourceInstanceObjectFull(writeAddr, obj.ProviderInst)
+			refreshedStateSync.RemoveResourceInstanceObjectFull(obj.MovedStateAddr, obj.ProviderInst)
 		}
 	}
 

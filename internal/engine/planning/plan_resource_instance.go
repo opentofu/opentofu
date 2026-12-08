@@ -46,7 +46,8 @@ type resourceInstanceObject struct {
 	// [resourceInstanceObject].
 	Addr addrs.AbsResourceInstanceObject
 
-	PrevRoundAddr addrs.AbsResourceInstanceObject
+	UnmovedStateAddr addrs.AbsResourceInstanceObject
+	MovedStateAddr   addrs.AbsResourceInstanceObject
 
 	// UpgradedState is the previous state value after processing
 	// Upgrades and Moves.
