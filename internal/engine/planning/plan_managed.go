@@ -220,6 +220,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		}
 		ret.UpgradedState = prevStateFull
 		ret.UpgradedValue = prevState.Value
+		ret.UpgradedIdentity = prevState.Identity
 
 		if prevStateInfo.isMove() {
 			ret.UnmovedStateAddr = prevStateInfo.from.CurrentObject()
@@ -267,6 +268,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		if prevState != nil {
 			ret.PlaceholderValue = prevState.Value
 			ret.UpgradedValue = prevState.Value
+			ret.UpgradedIdentity = prevState.Identity
 
 			if isGeneratingConfiguration {
 				// Pretend the configuration always was the imported value.
@@ -301,9 +303,11 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 						Importing:       planImport,
 						GeneratedConfig: planGenConfig,
 
-						Action: plans.Update,
-						Before: prevState.Value,
-						After:  prevState.Value,
+						Action:         plans.Update,
+						Before:         prevState.Value,
+						BeforeIdentity: prevState.Identity,
+						After:          prevState.Value,
+						AfterIdentity:  prevState.Identity,
 					}
 				}()
 			}
@@ -332,6 +336,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		if prevState != nil {
 			// Update refreshed and config value before we mess with drift marks
 			ret.RefreshedValue = prevState.Value
+			ret.RefreshedIdentity = prevState.Identity
 			if isGeneratingConfiguration {
 				// Pretend the configuration always was the refreshed value.
 				configVal = prevState.Value
@@ -389,9 +394,9 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 	}
 
 	// Our best guess as to what the current value is (probably cty.NullVal)
-	current := resources.ValueWithPrivate{Value: ret.PlaceholderValue}
+	current := resources.ManagedResourceStateWithIdentity{ValueWithPrivate: resources.ValueWithPrivate{Value: ret.PlaceholderValue}}
 	if prevState != nil {
-		current = prevState.ValueWithPrivate
+		current = *prevState
 	}
 
 	planChangesCtx := ctx
@@ -595,7 +600,9 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		Private:         planResp.Planned.Private,
 		Action:          plannedAction,
 		Before:          planResp.Current.Value,
+		BeforeIdentity:  planResp.Current.Identity,
 		After:           planResp.Planned.Value,
+		AfterIdentity:   planResp.Planned.Identity,
 
 		Importing:       planImport,
 		GeneratedConfig: planGenConfig,
@@ -789,6 +796,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	}
 	ret.PlaceholderValue = prevState.Value
 	ret.UpgradedValue = prevState.Value
+	ret.UpgradedIdentity = prevState.Identity
 
 	// Include destroy provisioner dependencies
 	for _, p := range meta.PostCreateProvisioners {
@@ -818,6 +826,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 		}
 		ret.PlaceholderValue = prevState.Value
 		ret.RefreshedValue = prevState.Value
+		ret.RefreshedIdentity = prevState.Identity
 	}
 
 	if prevState.Value.IsNull() {
@@ -834,7 +843,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	}
 
 	planResp, planDiags := resourceType.PlanChanges(ctx, &resources.ManagedResourcePlanRequest{
-		Current:      prevState.ValueWithPrivate,
+		Current:      *prevState,
 		DesiredValue: cty.NilVal, // we want to destroy this object
 	}, addr)
 	diags = diags.Append(planDiags)
@@ -889,8 +898,10 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 		RequiredReplace: planResp.RequiresReplace,
 		Private:         planResp.Planned.Private,
 		Action:          action,
-		Before:          prevState.Value,
+		Before:          planResp.Current.Value,
+		BeforeIdentity:  planResp.Current.Identity,
 		After:           planResp.Planned.Value,
+		AfterIdentity:   planResp.Planned.Identity,
 
 		// TODO: ActionReason, but need to figure out how to get the information
 		// we'd need for that into here. For example, to report that the
