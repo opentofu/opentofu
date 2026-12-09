@@ -379,11 +379,12 @@ in the command options for [plan](../../cli/commands/plan.mdx#other-options) and
 [inpage-const]: #marking-variable-as-const
 
 The `const = true` argument in a variable block indicates that it's value must be computed
-without access to state. This also ensures that it is able to be used as a constant value during evaluation
-of [module sources](../../language/modules/sources.mdx#support-for-variable-and-local-evaluation) and 
-[backends](../../language/settings/backends/configuration.mdx).
+without access to state. This also ensures that it is able to be used as a constant value during
+[early evaluation](../expressions/early-evaluation.mdx), such as in
+[module source addresses](../../language/modules/sources.mdx#support-for-variable-and-local-evaluation) and 
+[backend configuration](../../language/settings/backends/configuration.mdx).
 
-The inverse `const = false` prevents a variable from being used in any of the above evaluation context and
+The inverse `const = false` prevents a variable from being used in any early evaluation context and
 explicitly declares it "not constant", regardless of the value or expression provided.
 
 If unspecified, OpenTofu inspects the configuration to determine if the expression or value provided for a variable
@@ -396,7 +397,7 @@ variable "dependency_version" {
 }
 
 module "my_mod" {
-  source = "my-module-source"
+  source  = "my-module-source"
   version = var.dependency_version
 }
 ```
