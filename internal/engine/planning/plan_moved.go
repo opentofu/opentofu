@@ -66,19 +66,22 @@ func (p *planGlue) locateMovesFor(ctx context.Context, addr addrs.AbsResourceIns
 	// Build simple lookup for move statements that have spidering traversals
 	// TODO this cache could live in planContext
 	moveStatementsCache := addrs.MakeMap[addrs.AbsResourceInstance, []refactoring.MoveStatement]()
-	getMoveStatementsFor := func(addr addrs.AbsResourceInstance) []refactoring.MoveStatement {
-		statements, ok := moveStatementsCache.GetOk(addr)
+	getMoveStatementsFor := func(addrFor addrs.AbsResourceInstance) []refactoring.MoveStatement {
+		statements, ok := moveStatementsCache.GetOk(addrFor)
 		if !ok {
-			for _, stmt := range p.ResourceInstanceObjectMoveStatements(ctx, addr) {
+			for _, stmt := range p.ResourceInstanceObjectMoveStatements(ctx, addrFor) {
 				statements = append(statements, stmt)
 			}
 
-			iMove := implicit(addr)
-			if iMove != nil {
-				statements = append(statements, *iMove)
+			// Only support implicit moves at the top level
+			if addr.Equal(addrFor) {
+				iMove := implicit(addrFor)
+				if iMove != nil {
+					statements = append(statements, *iMove)
+				}
 			}
 
-			moveStatementsCache.Put(addr, statements)
+			moveStatementsCache.Put(addrFor, statements)
 		}
 		return statements
 	}
