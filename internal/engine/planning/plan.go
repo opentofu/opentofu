@@ -144,11 +144,11 @@ func finalizePlan(ctx context.Context, intermediate *planContextResult, provider
 				// Not saved
 				continue
 			}
-			unmarkedVal, _ := v.Value.UnmarkDeep()
+			unmarkedVal, valMarks := v.Value.UnmarkDeep()
 			refreshedOutputs[k] = &states.OutputValue{
-				Addr:  addrs.AbsOutputValue{OutputValue: addrs.OutputValue{Name: k}},
-				Value: unmarkedVal,
-				// TODO Sensitive  bool
+				Addr:      addrs.AbsOutputValue{OutputValue: addrs.OutputValue{Name: k}},
+				Value:     unmarkedVal,
+				Sensitive: valMarks.Has(marks.Sensitive),
 				// TODO Deprecated string
 			}
 		} else if prev, ok := upgradedOutputs[k]; ok {
