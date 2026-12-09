@@ -143,7 +143,12 @@ func finalizePlan(ctx context.Context, intermediate *planContextResult, provider
 	refreshedOutputs := refreshedState.EnsureModule(addrs.RootModuleInstance).OutputValues
 	clear(refreshedOutputs)
 	for k, v := range intermediate.RootOutput.Current {
+		// TODO unify this with the apply engine
 		if v.Value.IsWhollyKnown() {
+			if v.Value.IsNull() {
+				// Not saved
+				continue
+			}
 			unmarkedVal, valMarks := v.Value.UnmarkDeep()
 			refreshedOutputs[k] = &states.OutputValue{
 				Addr:      addrs.AbsOutputValue{OutputValue: addrs.OutputValue{Name: k}},
