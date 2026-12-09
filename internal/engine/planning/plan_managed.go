@@ -1063,10 +1063,10 @@ func processImport(
 
 	// Fake updatedState for refresh
 	importStateFull := &states.ResourceInstanceObjectFullSrc{
-		Private: importState.Private,
-		Status:  states.ObjectReady,
-		//TODO ProviderInstanceAddr: providerInst,
-		ResourceType: addr.InstanceAddr.Resource.Resource.Type,
+		Private:              importState.Private,
+		Status:               states.ObjectReady,
+		ProviderInstanceAddr: providerInst,
+		ResourceType:         addr.InstanceAddr.Resource.Resource.Type,
 	}
 
 	diags = diags.Append(encodeManagedResourceStateWithIdentity(ctx, addr, resourceType, importState, importStateFull, "resource import"))
