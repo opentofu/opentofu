@@ -257,30 +257,6 @@ type Operations interface {
 		deposedKey states.DeposedKey,
 	) (*ResourceInstanceObject, tfdiags.Diagnostics)
 
-	// ManageChangeAddr rebinds the given object to be associated with
-	// newInstAddr instead, and then returns a new representation of that object
-	// with its updated address.
-	//
-	// This is used between [Operations.ResourceInstancePrior] and
-	// [Operations.ManagedFinalPlan] whenever an existing resource instance
-	// object is being moved to a new address using "moved" blocks. The move
-	// is modelled as a separate action because it's okay for the final state
-	// to reflect the address change even if subsequent plan/apply actions
-	// fail.
-	//
-	// If the incoming object is nil then this also returns nil without making
-	// any change and no errors. In practice though the planning engine should
-	// not include this operation unless it found an existing object that needed
-	// to be moved.
-	//
-	// This is for use with "current" resource instance objects only, so
-	// implementers can assume that the given object will have no DeposedKey.
-	ManagedChangeAddr(
-		ctx context.Context,
-		object *ResourceInstanceObject,
-		newAddr addrs.AbsResourceInstance,
-	) (*ResourceInstanceObject, tfdiags.Diagnostics)
-
 	//////////////////////////////////////////////////////////////////////////////
 	/// Resource-related operations that are relevant only for data resources.
 	//////////////////////////////////////////////////////////////////////////////

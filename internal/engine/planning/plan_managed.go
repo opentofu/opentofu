@@ -224,12 +224,6 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		if prevStateInfo.isMove() {
 			ret.UnmovedStateAddr = prevStateInfo.from.CurrentObject()
 		}
-		if prevStateInfo.isImplicit() {
-			// due to a quirk in how moves are handled,
-			// if it's an implied move, we save state
-			// in the prevAddr instead of current.
-			ret.MovedStateAddr = prevStateInfo.from.CurrentObject()
-		}
 
 		// Improve what we know about the potential value
 		ret.PlaceholderValue = prevState.Value

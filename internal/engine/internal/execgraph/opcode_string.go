@@ -19,14 +19,13 @@ func _() {
 	_ = x[opManagedPerformDepose-9]
 	_ = x[opManagedDesposedMeta-10]
 	_ = x[opManagedAlreadyDeposed-11]
-	_ = x[opManagedChangeAddr-12]
-	_ = x[opDataRead-13]
-	_ = x[opDataDestroy-14]
+	_ = x[opDataRead-12]
+	_ = x[opDataDestroy-13]
 }
 
-const _opCode_name = "opResourceInstanceCurrentMetaopResourceInstanceDesiredopResourceInstancePrioropManagedFinalPlanopManagedFinalPlanForgetopManagedApplyopManagedForgetopManagedPrepareDeposeopManagedPerformDeposeopManagedDesposedMetaopManagedAlreadyDeposedopManagedChangeAddropDataReadopDataDestroy"
+const _opCode_name = "opResourceInstanceCurrentMetaopResourceInstanceDesiredopResourceInstancePrioropManagedFinalPlanopManagedFinalPlanForgetopManagedApplyopManagedForgetopManagedPrepareDeposeopManagedPerformDeposeopManagedDesposedMetaopManagedAlreadyDeposedopDataReadopDataDestroy"
 
-var _opCode_index = [...]uint16{0, 29, 54, 77, 95, 119, 133, 148, 170, 192, 213, 236, 255, 265, 278}
+var _opCode_index = [...]uint16{0, 29, 54, 77, 95, 119, 133, 148, 170, 192, 213, 236, 246, 259}
 
 func (i opCode) String() string {
 	idx := int(i) - 1

@@ -143,8 +143,6 @@ func unmarshalOperationElem(protoOp *execgraphproto.Operation, prevResults []Any
 		return unmarshalOpManagedDeposedMeta(protoOp.GetOperands(), prevResults, builder)
 	case opManagedAlreadyDeposed:
 		return unmarshalOpManagedAlreadyDeposed(protoOp.GetOperands(), prevResults, builder)
-	case opManagedChangeAddr:
-		return unmarshalOpManagedChangeAddr(protoOp.GetOperands(), prevResults, builder)
 	case opDataRead:
 		return unmarshalOpDataRead(protoOp.GetOperands(), prevResults, builder)
 	case opDataDestroy:
@@ -332,21 +330,6 @@ func unmarshalOpManagedAlreadyDeposed(rawOperands []uint64, prevResults []AnyRes
 		return nil, fmt.Errorf("invalid opManagedAlreadyDeposed deposedKey: %w", err)
 	}
 	return builder.ManagedAlreadyDeposed(instAddr, deposedKey), nil
-}
-
-func unmarshalOpManagedChangeAddr(rawOperands []uint64, prevResults []AnyResultRef, builder *Builder) (AnyResultRef, error) {
-	if len(rawOperands) != 2 {
-		return nil, fmt.Errorf("wrong number of operands (%d) for opManagedChangeAddr", len(rawOperands))
-	}
-	currentObj, err := unmarshalGetPrevResultOf[*exec.ResourceInstanceObject](prevResults, rawOperands[0])
-	if err != nil {
-		return nil, fmt.Errorf("invalid opManagedChangeAddr currentObj: %w", err)
-	}
-	newAddr, err := unmarshalGetPrevResultOf[addrs.AbsResourceInstance](prevResults, rawOperands[1])
-	if err != nil {
-		return nil, fmt.Errorf("invalid opManagedChangeAddr newInstAddr: %w", err)
-	}
-	return builder.ManagedChangeAddr(currentObj, newAddr), nil
 }
 
 func unmarshalOpDataRead(rawOperands []uint64, prevResults []AnyResultRef, builder *Builder) (AnyResultRef, error) {

@@ -3048,8 +3048,6 @@ func TestContext2Plan_countOneIndex(t *testing.T) {
 }
 
 func TestContext2Plan_countDecreaseToOne(t *testing.T) {
-	SkipExperimental(t, ExperimentalFlagUnknown)
-
 	m := testModule(t, "plan-count-dec")
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
