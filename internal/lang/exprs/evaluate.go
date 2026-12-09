@@ -187,6 +187,10 @@ func buildFunctionTable(ctx context.Context, calls iter.Seq[*hcl.StaticCall], sc
 	var diags tfdiags.Diagnostics
 	ret := make(map[string]function.Function)
 	for call := range calls {
+		switch call.Name {
+		case "list", "map", "set", "object", "tuple", "optional":
+			continue
+		}
 		funcName := call.Name
 		impl, moreDiags := scope.ResolveFunc(ctx, call)
 		diags = diags.Append(moreDiags)
