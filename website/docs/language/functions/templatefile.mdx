@@ -41,6 +41,11 @@ OpenTofu will not prevent you from using other names, but following this
 convention will help your editor understand the content and likely provide
 better editing experience as a result.
 
+:::note
+In [early evaluation](../expressions/early-evaluation.mdx) contexts such as
+module source addresses, [this function is restricted in what it can access](../expressions/early-evaluation.mdx#filesystem-access-functions).
+:::
+
 ## Recursion
 
 There are a few limitations to be aware of if recursion is used with templatefile.

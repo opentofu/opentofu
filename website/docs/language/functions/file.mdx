@@ -28,6 +28,11 @@ necessary you can use
 [the `local_file` data source](https://registry.terraform.io/providers/hashicorp/local/latest/docs/data-sources/file)
 to read files while respecting resource dependencies.
 
+:::note
+In [early evaluation](../expressions/early-evaluation.mdx) contexts such as
+module source addresses, [this function is restricted in what it can access](../expressions/early-evaluation.mdx#filesystem-access-functions).
+:::
+
 ## Examples
 
 ```
