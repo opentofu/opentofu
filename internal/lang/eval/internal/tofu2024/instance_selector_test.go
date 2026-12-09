@@ -180,7 +180,7 @@ func TestCompileInstanceSelectorForEach(t *testing.T) {
 				hcl.StaticExpr(cty.NullVal(cty.Map(cty.String)), rng),
 				dependsOn{},
 				exprs.Unknown[map[addrs.InstanceKey]instances.RepetitionData](),
-				diagsHasError("The for_each value must not be null."),
+				diagsHasError(`The given "for_each" argument value is unsuitable: the given "for_each" argument value is null.`),
 			},
 
 			// Objects
@@ -285,7 +285,7 @@ func TestCompileInstanceSelectorForEach(t *testing.T) {
 				hcl.StaticExpr(cty.NullVal(cty.EmptyObject), rng),
 				dependsOn{},
 				exprs.Unknown[map[addrs.InstanceKey]instances.RepetitionData](),
-				diagsHasError("The for_each value must not be null."),
+				diagsHasError(`The given "for_each" argument value is unsuitable: the given "for_each" argument value is null.`),
 			},
 
 			// Sets
@@ -332,7 +332,7 @@ func TestCompileInstanceSelectorForEach(t *testing.T) {
 				hcl.StaticExpr(cty.NullVal(cty.Set(cty.String)), rng),
 				dependsOn{},
 				exprs.Unknown[map[addrs.InstanceKey]instances.RepetitionData](),
-				diagsHasError("The for_each value must not be null."),
+				diagsHasError(`The given "for_each" argument value is unsuitable: the given "for_each" argument value is null.`),
 			},
 			"set with null in it": {
 				hcl.StaticExpr(cty.SetVal([]cty.Value{
@@ -341,13 +341,13 @@ func TestCompileInstanceSelectorForEach(t *testing.T) {
 				}), rng),
 				dependsOn{},
 				exprs.Unknown[map[addrs.InstanceKey]instances.RepetitionData](),
-				diagsHasError("a null element is not allowed"),
+				diagsHasError(`The given "for_each" argument value is unsuitable: "for_each" sets must not contain null values.`),
 			},
 			"set of non-string values": {
 				hcl.StaticExpr(cty.SetVal([]cty.Value{cty.True}), rng),
 				dependsOn{},
 				exprs.Unknown[map[addrs.InstanceKey]instances.RepetitionData](),
-				diagsHasError("When using a set with for_each, the element type must be string because the element values will be used as instance keys."),
+				diagsHasError(`The given "for_each" argument value is unsuitable: "for_each" supports sets of strings, but you have provided a set containing type bool.`),
 			},
 
 			// Various other weird situations
@@ -355,20 +355,20 @@ func TestCompileInstanceSelectorForEach(t *testing.T) {
 				hcl.StaticExpr(cty.ListValEmpty(cty.String), rng),
 				dependsOn{},
 				exprs.Unknown[map[addrs.InstanceKey]instances.RepetitionData](),
-				diagsHasError("The for_each value must be either a mapping or a set of strings."),
+				diagsHasError(`The given "for_each" argument value is unsuitable: the "for_each" argument must be a map, or set of strings, and you have provided a value of type list of string.`),
 			},
 			"string": {
 				hcl.StaticExpr(cty.StringVal("nope"), rng),
 				dependsOn{},
 				exprs.Unknown[map[addrs.InstanceKey]instances.RepetitionData](),
-				diagsHasError("The for_each value must be either a mapping or a set of strings."),
+				diagsHasError(`The given "for_each" argument value is unsuitable: the "for_each" argument must be a map, or set of strings, and you have provided a value of type string.`),
 			},
 			"unknown string": {
 				hcl.StaticExpr(cty.UnknownVal(cty.String), rng),
 				dependsOn{},
 				exprs.Unknown[map[addrs.InstanceKey]instances.RepetitionData](),
 				// Value should be type-checked even when it's unknown
-				diagsHasError("The for_each value must be either a mapping or a set of strings."),
+				diagsHasError(`The given "for_each" argument value is unsuitable: the "for_each" argument must be a map, or set of strings, and you have provided a value of type string.`),
 			},
 			"unknown type": {
 				hcl.StaticExpr(cty.DynamicVal, rng),
