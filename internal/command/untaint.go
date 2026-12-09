@@ -65,7 +65,7 @@ func (c UntaintCommand) Execute(args *arguments.Taint, view views.Taint) int {
 	diags = diags.Append(backendDiags)
 	if backendDiags.HasErrors() {
 		view.Diagnostics(diags)
-		return 1
+		return ExitStatusFromDiags(diags)
 	}
 
 	// Determine the workspace name
