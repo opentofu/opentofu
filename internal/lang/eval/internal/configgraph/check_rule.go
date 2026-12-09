@@ -207,6 +207,10 @@ func CheckAllRulesDefault(ctx context.Context, addr addrs.Checkable, checkType a
 		rules,
 		func(ruleDeclRange tfdiags.SourceRange, status checks.Status, errMsg string) tfdiags.Diagnostics {
 			checks.ReportCheckInContext(ctx, addr, checkType, status, errMsg)
+			if !checks.ContextHasSeverity(ctx) {
+				// We don't report checks results in certain operations (static eval, validate)
+				return nil
+			}
 			var diags tfdiags.Diagnostics
 			if status == checks.StatusFail {
 				diags = diags.Append(&hcl.Diagnostic{
