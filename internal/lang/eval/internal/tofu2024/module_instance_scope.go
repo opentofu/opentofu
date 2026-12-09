@@ -379,7 +379,7 @@ func (m *moduleInstanceResourceSymbolTable) HandleInvalidStep(rng tfdiags.Source
 			Detail:   fmt.Sprintf("An attribute access is required here, naming the type of %sresource to refer to.", adjective),
 			Subject:  rng.ToHCL().Ptr(),
 		})
-	} else {
+	} else if !addrs.IsTypeKeyword(m.typeName) {
 		// We're at the second step and expecting a resource name.
 		diags = diags.Append(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
