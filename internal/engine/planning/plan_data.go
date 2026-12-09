@@ -329,7 +329,7 @@ func (p *planGlue) planDelayedDataResourceInstance(ctx context.Context, inst *ev
 		PrevRunAddr:  inst.Addr,
 		ProviderAddr: providerAddr.Config.Module.ProviderConfigDefault(providerAddr.Config.Config.Provider),
 		Action:       plans.Read,
-		Before:       proposedNewVal, // this is provided to the execgraph_data during read as "priorStateRef"
+		Before:       cty.NullVal(proposedNewVal.Type()), // this is provided to the execgraph_data during read as "priorStateRef"
 		After:        proposedNewVal,
 		ActionReason: reason,
 	}
