@@ -641,6 +641,10 @@ func testStatus(status moduletest.Status) string {
 func SaveErroredTestStateFile(state *states.State, run *moduletest.Run, file *moduletest.File, view Test) {
 	var diags tfdiags.Diagnostics
 	localFileSystem := statemgr.NewFilesystem("errored_test.tfstate", encryption.StateEncryptionDisabled())
+	//lid, _ := localFileSystem.Lock(context.Background(), &statemgr.LockInfo{ID: "test-errors"})
+	//defer func() {
+	//	_ = localFileSystem.Unlock(context.Background(), lid)
+	//}()
 	stateFile := statemgr.NewStateFile()
 	stateFile.State = state
 
