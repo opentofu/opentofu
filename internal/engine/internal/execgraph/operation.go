@@ -37,7 +37,6 @@ const (
 	opManagedPerformDepose
 	opManagedDesposedMeta
 	opManagedAlreadyDeposed
-	opManagedChangeAddr
 
 	opDataRead
 	opDataDestroy

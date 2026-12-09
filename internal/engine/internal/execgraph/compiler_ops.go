@@ -421,36 +421,6 @@ func (c *compiler) compileOpManagedAlreadyDeposed(operands *compilerOperands) no
 	}
 }
 
-func (c *compiler) compileOpManagedChangeAddr(operands *compilerOperands) nodeExecuteRaw {
-	ops := c.ops
-	getCurrentObj := nextOperand[*exec.ResourceInstanceObject](operands)
-	getNewAddr := nextOperand[addrs.AbsResourceInstance](operands)
-	diags := operands.Finish()
-	c.diags = c.diags.Append(diags)
-	if diags.HasErrors() {
-		return nil
-	}
-
-	return func(ctx context.Context) (any, bool, tfdiags.Diagnostics) {
-		var diags tfdiags.Diagnostics
-
-		currentObj, ok, moreDiags := getCurrentObj(ctx)
-		diags = diags.Append(moreDiags)
-		if !ok {
-			return nil, false, diags
-		}
-		newAddr, ok, moreDiags := getNewAddr(ctx)
-		diags = diags.Append(moreDiags)
-		if !ok {
-			return nil, false, diags
-		}
-
-		ret, moreDiags := ops.ManagedChangeAddr(ctx, currentObj, newAddr)
-		diags = diags.Append(moreDiags)
-		return ret, !diags.HasErrors(), diags
-	}
-}
-
 func (c *compiler) compileOpDataRead(operands *compilerOperands) nodeExecuteRaw {
 	getMetadata := nextOperand[*exec.ResourceInstanceObjectMeta](operands)
 	getDesired := nextOperand[*eval.DesiredResourceInstance](operands)

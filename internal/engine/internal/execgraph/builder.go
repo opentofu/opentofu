@@ -322,16 +322,6 @@ func (b *Builder) ManagedAlreadyDeposed(
 	})
 }
 
-func (b *Builder) ManagedChangeAddr(
-	currentObj ResourceInstanceResultRef,
-	newAddr ResultRef[addrs.AbsResourceInstance],
-) ResourceInstanceResultRef {
-	return operationRef[*exec.ResourceInstanceObject](b, operationDesc{
-		opCode:   opManagedChangeAddr,
-		operands: []AnyResultRef{currentObj, newAddr},
-	})
-}
-
 func (b *Builder) DataRead(
 	metadataRef ResultRef[*exec.ResourceInstanceObjectMeta],
 	desiredInst ResultRef[*eval.DesiredResourceInstance],
