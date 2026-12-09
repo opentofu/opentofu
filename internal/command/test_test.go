@@ -1604,6 +1604,42 @@ func TestTest_EmptyDir(t *testing.T) {
 	}
 }
 
+func TestTest_EmptyDirNoModule(t *testing.T) {
+	td := t.TempDir()
+	testCopyDir(t, testFixturePath("test/empty_dir_no_module_declaration/tests"), td)
+	t.Chdir(td)
+
+	view, done := testView(t)
+	meta := Meta{
+		WorkingDir: workdir.NewDir("."),
+		View:       view,
+	}
+	code := RunCommander(t, InitCommander(), meta, nil)
+	output := done(t)
+	if code != 0 {
+		t.Fatalf("init with unexpected exit: %d, %s", code, output.All())
+	}
+	if !strings.Contains(output.Stdout(), "OpenTofu has been successfully initialized!") {
+		t.Fatalf("unexpected init output:\n%s", output.Stdout())
+	}
+
+	view, done = testView(t)
+	meta.View = view
+	code = RunCommander(t, TestCommander(), meta, []string{"-no-color"})
+	output = done(t)
+	if code != 1 {
+		t.Fatalf("expected status code 0 but got %d: %s", code, output.All())
+	}
+	if !strings.Contains(output.Stdout(), "1 passed, 1 failed.") {
+		t.Fatalf("unexpected test std out:\n%s", output.Stdout())
+	}
+
+	if !strings.Contains(output.Stderr(), `No main module present in this directory, so all tests must contain a module
+declaration.`) {
+		t.Fatalf("unexpected test std err:\n%s", output.Stderr())
+	}
+}
+
 func TestTest_InstanceOverride(t *testing.T) {
 	tcs := map[string]struct {
 		expected    string
