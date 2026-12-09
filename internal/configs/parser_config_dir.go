@@ -432,3 +432,23 @@ func IsEmptyDir(path string) (bool, error) {
 
 	return len(fs) == 0 && len(os) == 0 && len(ts) == 0, nil
 }
+
+// IsTestsOnlyDir returns true if the given filesystem path contains
+// only OpenTofu test files.
+//
+// Unlike the methods of the Parser type, this function always consults the
+// real filesystem, and thus it isn't appropriate to use when working with
+// configuration loaded from a plan file.
+func IsTestsOnlyDir(path string) (bool, error) {
+	if _, err := os.Stat(path); err != nil && os.IsNotExist(err) {
+		return true, nil
+	}
+
+	p := NewParser(nil)
+	fs, os, ts, _, diags := p.dirFiles(path, ".")
+	if diags.HasErrors() {
+		return false, diags
+	}
+
+	return len(fs) == 0 && len(os) == 0 && len(ts) != 0, nil
+}
