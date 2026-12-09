@@ -92,6 +92,8 @@ func finalizePlan(ctx context.Context, intermediate *planContextResult, provider
 	upgradedStateSync := intermediate.PrevRoundState.DeepCopy().SyncWrapper()
 	refreshedStateSync := intermediate.PrevRoundState.DeepCopy().SyncWrapper()
 
+	refreshedStateSync.DiscardCheckResults()
+
 	for _, obj := range intermediate.ResourceInstanceObjects.All() {
 		writeAddr := obj.PrevRoundAddr
 		if obj.UpgradedState != nil {
