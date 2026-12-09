@@ -61,16 +61,13 @@ func (c *compiler) compileOpResourceInstanceDesired(operands *compilerOperands) 
 	}
 
 	return func(ctx context.Context) (any, bool, tfdiags.Diagnostics) {
-		var diags tfdiags.Diagnostics
-
 		meta, ok, moreDiags := getMeta(ctx)
-		diags = diags.Append(moreDiags)
 		if !ok {
-			return nil, false, diags
+			return nil, false, moreDiags
 		}
 
+		// These diags are already reported via CheckAll and should not be reported from the graph
 		ret, moreDiags := ops.ResourceInstanceDesired(ctx, meta)
-		diags = diags.Append(moreDiags)
 
 		if ret != nil && ret.ConfigVal.HasMarkDeep(exprs.EvalError) {
 			// The execution graph compiler arranges for the final value for
@@ -82,10 +79,10 @@ func (c *compiler) compileOpResourceInstanceDesired(operands *compilerOperands) 
 			// but just in case that isn't true due to a bug we'll include
 			// a log line to note why we're intentionally halting here.
 			log.Printf("[DEBUG] Cannot finalize desired object for %s because something it depends on encountered an error.", meta.Addr)
-			return ret, false, diags
+			return ret, false, nil
 		}
 
-		return ret, !diags.HasErrors(), diags
+		return ret, !moreDiags.HasErrors(), nil
 	}
 }
 
