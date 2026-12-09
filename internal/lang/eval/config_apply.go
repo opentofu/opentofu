@@ -222,6 +222,7 @@ func (o *ApplyOracle) DesiredResourceInstance(ctx context.Context, addr addrs.Ab
 		Addr:                      inst.Addr,
 		ConfigVal:                 configVal,
 		RequiredResourceInstances: riDeps,
+		IgnoreChangesPaths:        inst.IgnoreChangesPaths,
 	}
 	return ret, diags
 }

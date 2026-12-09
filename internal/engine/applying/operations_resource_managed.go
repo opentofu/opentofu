@@ -135,12 +135,14 @@ func (ops *execOperations) ManagedFinalPlan(
 
 	var desiredVal, currentVal, currentIdentity cty.Value
 	var currentPrivate []byte
+	var ignoreChangesPaths []cty.Path
 	if desired != nil {
 		desiredVal, moreDiags = ops.resourceDependenciesMissingCheck("resource", instAddr.String(), desired.ConfigVal)
 		diags = diags.Append(moreDiags)
 		if moreDiags.HasErrors() {
 			return nil, diags
 		}
+		ignoreChangesPaths = desired.IgnoreChangesPaths
 	}
 	if prior != nil {
 		currentVal = prior.State.Value
@@ -153,7 +155,8 @@ func (ops *execOperations) ManagedFinalPlan(
 			Value:   currentVal,
 			Private: currentPrivate,
 		}, currentIdentity},
-		DesiredValue: desiredVal,
+		DesiredValue:       desiredVal,
+		IgnoreChangesPaths: ignoreChangesPaths,
 	}, objAddr)
 	diags = diags.Append(moreDiags)
 	if moreDiags.HasErrors() {
