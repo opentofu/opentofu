@@ -655,7 +655,7 @@ func TestCompileInstanceSelectorEnabled(t *testing.T) {
 				hcl.StaticExpr(cty.NullVal(cty.Bool), rng),
 				dependsOn{},
 				exprs.Unknown[map[addrs.InstanceKey]instances.RepetitionData](),
-				diagsHasError("must not be null."),
+				diagsHasError("the given value is null."),
 			},
 			"marks from depends_on": {
 				hcl.StaticExpr(cty.False, rng),
