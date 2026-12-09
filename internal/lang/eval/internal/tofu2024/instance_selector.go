@@ -177,21 +177,44 @@ func compileInstanceSelectorEnabled(_ context.Context, addr fmt.Stringer, enable
 			if diags.HasErrors() {
 				return exprs.Unknown[configgraph.InstancesSeq](), diags
 			}
-			enabledVal, marks := enabledVal.Unmark()
+			enabledVal, enabledMarks := enabledVal.Unmark()
 
 			depMarks, moreDiags := deps.Marks(ctx)
 			diags = diags.Append(moreDiags)
 			if len(depMarks) != 0 {
-				if marks == nil {
-					marks = make(cty.ValueMarks)
+				if enabledMarks == nil {
+					enabledMarks = make(cty.ValueMarks)
 				}
-				maps.Copy(marks, depMarks)
+				maps.Copy(enabledMarks, depMarks)
+			}
+
+			if enabledMarks.Has(marks.Sensitive) {
+				diags = diags.Append(&hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  "Invalid enabled argument",
+					Detail:   "Sensitive values, or values derived from sensitive values, cannot be used in \"enabled\" arguments. If used, the sensitive value would be exposed by whether an instance is present.",
+					Subject:  configgraph.MaybeHCLSourceRange(enabledValuer.ValueSourceRange()),
+					//Expression: expr,
+					//EvalContext: hclCtx,
+					Extra: evalchecks.DiagnosticCausedByUnknown(true),
+				})
+			}
+
+			if enabledMarks.Has(marks.Ephemeral) {
+				diags = diags.Append(&hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  "Invalid enabled argument",
+					Detail:   `The given "enabled" argument value is unsuitable: the given value is ephemeral.`,
+					Subject:  configgraph.MaybeHCLSourceRange(enabledValuer.ValueSourceRange()),
+					//Expression:  expr,
+					//EvalContext: hclCtx,
+				})
 			}
 
 			enabledVal, err := convert.Convert(enabledVal, cty.Bool)
 			if err == nil && !enabledVal.IsKnown() {
 				// we will still report what marks we found on the unknown value
-				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(marks), diags
+				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(enabledMarks), diags
 			}
 			if err == nil && enabledVal.IsNull() {
 				err = errors.New("must not be null")
@@ -206,7 +229,7 @@ func compileInstanceSelectorEnabled(_ context.Context, addr fmt.Stringer, enable
 					Detail:   fmt.Sprintf("Unsuitable value for the \"enabled\" meta-argument: %s.", tfdiags.FormatError(err)),
 					Subject:  configgraph.MaybeHCLSourceRange(enabledValuer.ValueSourceRange()),
 				})
-				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(marks), diags
+				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(enabledMarks), diags
 			}
 			// If we manage to get here then "enabled" is true only if there
 			// should be an instance of this resource.
@@ -215,7 +238,7 @@ func compileInstanceSelectorEnabled(_ context.Context, addr fmt.Stringer, enable
 					yield(addrs.NoKey, instances.RepetitionData{})
 				}
 			}
-			return exprs.Known(seq).WithMarks(marks), nil
+			return exprs.Known(seq).WithMarks(enabledMarks), nil
 		},
 	}
 }
