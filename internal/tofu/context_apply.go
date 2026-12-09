@@ -126,6 +126,32 @@ func (c *Context) Apply(ctx context.Context, plan *plans.Plan, config *configs.C
 
 		newState, moreDiags := c.newEngineApply(ctx, config, plan, variables)
 
+		// NOTE: Duplicated from below
+		if plan.UIMode == plans.DestroyMode && !diags.HasErrors() {
+			// NOTE: This is a vestigial violation of the rule that we mustn't
+			// use plan.UIMode to affect apply-time behavior.
+			// We ideally ought to just call newState.PruneResourceHusks
+			// unconditionally here, but we historically didn't and haven't yet
+			// verified that it'd be safe to do so.
+			newState.PruneResourceHusks()
+
+			// If this was a destroy operation, and everything else succeeded, but
+			// there are instances that were forgotten (not destroyed).
+			// Even though this was the intended outcome, some automations may depend on the success of destroy operation
+			// to indicate the complete removal of resources
+			if forgetCount > 0 {
+				suppressError := opts != nil && opts.SuppressForgetErrorsDuringDestroy
+				if !suppressError {
+					diags = diags.Append(tfdiags.Sourceless(
+						tfdiags.Error,
+						"Destroy was successful but left behind forgotten instances",
+						`As requested, OpenTofu has not deleted some remote objects that are no longer managed by this configuration. Those objects continue to exist in their remote system and so may continue to incur charges. Refer to the original plan for more information.
+To suppress this error for the future 'destroy' runs, you can add the CLI flag "-suppress-forget-errors".`,
+					))
+				}
+			}
+		}
+
 		return newState, diags.Append(moreDiags)
 	}
 
