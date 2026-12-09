@@ -238,6 +238,9 @@ func CheckAllRulesDefault(ctx context.Context, addr addrs.Checkable, checkType a
 					Summary:  checkType.Description() + " failed",
 					Detail:   fmt.Sprintf("%s\n\nThis problem was reported by the %s at %s.", errMsg, errType, ruleDeclRange.StartString()),
 					Subject:  MaybeHCLSourceRange(rng),
+					Extra: &addrs.CheckRuleDiagnosticExtra{
+						CheckRule: addrs.NewCheckRule(addr, checkType, 0),
+					},
 				})
 			} else if status == checks.StatusUnknown && checkType == addrs.CheckAssertion {
 				// Check assertions warn if a status is unknown.
