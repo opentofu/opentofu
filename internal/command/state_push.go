@@ -105,7 +105,7 @@ func (c StatePushCommand) Execute(args *arguments.StatePush, view views.State) i
 	b, backendDiags := c.Backend(ctx, nil, enc.State())
 	if backendDiags.HasErrors() {
 		view.Diagnostics(backendDiags)
-		return 1
+		return ExitStatusFromDiags(backendDiags)
 	}
 
 	// Determine the workspace name

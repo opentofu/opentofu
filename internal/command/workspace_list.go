@@ -66,7 +66,7 @@ func (c WorkspaceListCommand) Execute(args *arguments.WorkspaceList, view views.
 	diags = diags.Append(backendDiags)
 	if backendDiags.HasErrors() {
 		view.Diagnostics(diags)
-		return 1
+		return ExitStatusFromDiags(diags)
 	}
 
 	// This command will not write state
