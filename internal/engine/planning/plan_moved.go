@@ -73,7 +73,7 @@ func (p *planGlue) locateMovesFor(ctx context.Context, addr addrs.AbsResourceIns
 			}
 
 			iMove := implicit(addr)
-			if iMove != nil {
+			if iMove != nil && len(statements) == 0 {
 				statements = append(statements, *iMove)
 			}
 
