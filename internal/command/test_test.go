@@ -1804,3 +1804,58 @@ run "override_module_skips_locals" {
 		t.Fatalf("wrong exit code %d; output:\n%s\nerrors:\n%s", code, output.Stdout(), output.Stderr())
 	}
 }
+
+func TestTest_DestroyFailureExitsNonZero(t *testing.T) {
+	t.Cleanup(func() {
+		t.Log(4)
+		t.Log(os.Getwd())
+	})
+	tmpDir := t.TempDir()
+	t.Log(1)
+	t.Log(os.Getwd())
+	t.Chdir(tmpDir)
+	t.Cleanup(func() {
+		t.Log(3)
+		t.Log(os.Getwd())
+	})
+	t.Log(2)
+	t.Log(os.Getwd())
+
+	if err := os.WriteFile("main.tf", []byte(`
+resource "terraform_data" "example" {
+  provisioner "local-exec" {
+    when    = destroy
+    command = "exit 1"
+  }
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("main.tftest.hcl", []byte(`
+run "fail_on_destroy" {
+  command = apply
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	view, done := testView(t)
+	meta := Meta{
+		WorkingDir: workdir.NewDir("."),
+		View:       view,
+	}
+
+	if initCode := RunCommander(t, InitCommander(), meta, nil); initCode != 0 {
+		initOut := done(t)
+		t.Fatalf("init failed with exit code %d; errors:\n%s", initCode, initOut.Stderr())
+	}
+
+	code := RunCommander(t, TestCommander(), meta, nil)
+	output := done(t)
+	if code == 0 {
+		t.Fatalf("expected non-zero exit code when destroy fails, got 0; output:\n%s", output.Stdout())
+	}
+	if !strings.Contains(output.Stdout(), "Failure!") {
+		t.Fatalf("expected output to contain \"Failure!\", got:\n%s", output.Stdout())
+	}
+}
