@@ -77,12 +77,6 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 	if prevStateInfo.isMove() {
 		ret.UnmovedStateAddr = prevStateInfo.from.CurrentObject()
 	}
-	if prevStateInfo.isImplicit() {
-		// due to a quirk in how moves are handled,
-		// if it's an implied move, we save state
-		// in the prevAddr instead of current.
-		ret.MovedStateAddr = prevStateInfo.from.CurrentObject()
-	}
 
 	for dep := range inst.RequiredResourceInstances.All() {
 		ret.ConfigDependencies.Add(dep.CurrentObject())
