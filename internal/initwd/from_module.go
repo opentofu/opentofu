@@ -218,12 +218,28 @@ func DirFromModule(ctx context.Context, loader *configload.Loader, rootDir, modu
 				continue
 			}
 
+			// During this special installation step the "root" module is
+			// treated similarly to a remotely-sourced child module, because
+			// we've just fetched it from a remote location as part of this
+			// setup process. This means that the module cannot immediately
+			// access files outside of its own directory when deciding which
+			// other remote modules to install.
+			pkgRoot, err := os.OpenRoot(rootDir)
+			if err != nil {
+				diags = diags.Append(tfdiags.Sourceless(
+					tfdiags.Error,
+					"Failed to open root module",
+					fmt.Sprintf("Error opening new root module from %s: %s.", rootDir, err),
+				))
+				continue
+			}
+
 			// We'll try to load the newly-copied module here just so we can
 			// sniff for any module calls that ../ out of the root directory
 			// and must thus be rewritten to be absolute addresses again.
 			// For now we can't do this rewriting automatically, but we'll
 			// generate an error to help the user do it manually.
-			mod, _ := loader.Parser().LoadConfigDir(rootDir, configs.NewStaticModuleCall(addrs.RootModule, hcl.Range{}, func(v *configs.Variable) (cty.Value, hcl.Diagnostics) { // ignore diagnostics since we're just doing value-add here anyway
+			mod, _ := loader.Parser().LoadConfigDir(rootDir, pkgRoot, configs.NewStaticModuleCall(addrs.RootModule, hcl.Range{}, func(v *configs.Variable) (cty.Value, hcl.Diagnostics) { // ignore diagnostics since we're just doing value-add here anyway
 				if v.Default != cty.NilVal {
 					return v.Default, nil
 				}

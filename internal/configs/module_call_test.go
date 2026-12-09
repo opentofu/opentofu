@@ -245,7 +245,7 @@ func TestModuleCallWithVersion(t *testing.T) {
 	}
 
 	// Create a module from the loaded file
-	mod, diags := NewModule([]*File{file}, nil, RootModuleCallForTesting(), "testdata", SelectiveLoadAll)
+	mod, diags := NewModule([]*File{file}, nil, RootModuleCallForTesting(), "testdata", nil, SelectiveLoadAll)
 	if diags.HasErrors() {
 		t.Fatalf("unexpected errors creating module: %s", diags.Error())
 	}
@@ -422,7 +422,7 @@ variable "path" {
 				}
 				tFiles = append(tFiles, f)
 			}
-			_, diags := NewModule(tFiles, nil, call, "testdata", SelectiveLoadAll)
+			_, diags := NewModule(tFiles, nil, call, "testdata", nil, SelectiveLoadAll)
 			if tc.err == "" {
 				if diags.HasErrors() {
 					t.Errorf("unexpected errors creating module: %s", diags.Error())

@@ -8,6 +8,7 @@ package configload
 import (
 	"context"
 	"fmt"
+	"os"
 
 	version "github.com/hashicorp/go-version"
 	"github.com/hashicorp/hcl/v2"
@@ -26,7 +27,9 @@ import (
 // LoadConfig performs the basic syntax and uniqueness validations that are
 // required to process the individual modules
 func (l *Loader) LoadConfig(ctx context.Context, rootDir string, call configs.StaticModuleCall) (*configs.Config, hcl.Diagnostics) {
-	config, diags := l.parser.LoadConfigDir(rootDir, call)
+	// pkgRoot is always nil here because we're loading the root module, which
+	// doesn't belong to a remote module package.
+	config, diags := l.parser.LoadConfigDir(rootDir, nil, call)
 	return l.loadConfig(ctx, config, diags)
 }
 
@@ -110,7 +113,28 @@ func (l *Loader) moduleWalkerLoad(ctx context.Context, req *configs.ModuleReques
 		})
 	}
 
-	mod, mDiags := l.parser.LoadConfigDir(record.Dir, req.Call)
+	var pkgRoot *os.Root
+	if pkgRootDir := l.modules.modulePackageRoot(record.Dir); pkgRootDir != "" {
+		// This module belongs to a remotely-sourced package and therefore
+		// we must provide an [os.Root] that only permits access to files
+		// inside our cache of that package.
+		var err error
+		pkgRoot, err = os.OpenRoot(pkgRootDir)
+		if err != nil {
+			// In this case we've just detected early that the module package
+			// isn't in the cache, perhaps because someone manually deleted it.
+			return nil, nil, hcl.Diagnostics{
+				{
+					Severity: hcl.DiagError,
+					Summary:  "Module not installed",
+					Detail:   fmt.Sprintf("This module's local cache directory %s could not be read. Run \"tofu init\" to install all modules required by this configuration.", record.Dir),
+					Subject:  &req.CallRange,
+				},
+			}
+		}
+	}
+
+	mod, mDiags := l.parser.LoadConfigDir(record.Dir, pkgRoot, req.Call)
 	diags = append(diags, mDiags...)
 	if mod == nil {
 		// nil specifically indicates that the directory does not exist or
@@ -128,4 +152,35 @@ func (l *Loader) moduleWalkerLoad(ctx context.Context, req *configs.ModuleReques
 	}
 
 	return mod, record.Version, diags
+}
+
+// modulePackageRoot determines whether a restricted root is needed for a given
+// module directory, and if so returns it.
+//
+// Restricted roots are used for modules in packages that were remotely-sourced,
+// and so therefore are being loaded from our cache directory for remote
+// module package contents. The result should be passed to the underlying
+// config parser, which will then cause it to constrain which files the module
+// is able to access using the filesystem functions during "early evaluation".
+//
+// This function never returns warning diagnostics; any diagnostics it returns
+// are always errors.
+func (l *Loader) modulePackageRoot(path string) (*os.Root, hcl.Diagnostics) {
+	pkgRootDir := l.modules.modulePackageRoot(path)
+	if pkgRootDir == "" {
+		// This module does not belong to a remote package, so no containment
+		// is needed here.
+		return nil, nil
+	}
+	pkgRoot, err := os.OpenRoot(pkgRootDir)
+	if err != nil {
+		return nil, hcl.Diagnostics{
+			{
+				Severity: hcl.DiagError,
+				Summary:  "Failed to open module package directory",
+				Detail:   fmt.Sprintf("Cannot open module package directory %s for module installed to %s: %s.", pkgRootDir, path, err),
+			},
+		}
+	}
+	return pkgRoot, nil
 }

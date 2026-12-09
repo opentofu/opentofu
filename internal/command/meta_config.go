@@ -79,8 +79,8 @@ func (m *Meta) loadConfigWithTests(ctx context.Context, rootDir, testDir string)
 }
 
 // loadSingleModule reads configuration from the given directory and returns
-// a description of that module only, without attempting to assemble a module
-// tree for referenced child modules.
+// a description of that module only, assuming that it's the root module,
+// without attempting to assemble a module tree for referenced child modules.
 //
 // Most callers should use loadConfig. This method exists to support early
 // initialization use-cases where the root module must be inspected in order
@@ -102,7 +102,7 @@ func (m *Meta) loadSingleModule(ctx context.Context, dir string, load configs.Se
 		return nil, diags
 	}
 
-	module, hclDiags := loader.Parser().LoadConfigDirSelective(dir, call, load)
+	module, hclDiags := loader.LoadConfigDirSelective(dir, call, load)
 	diags = diags.Append(hclDiags)
 	return module, diags
 }

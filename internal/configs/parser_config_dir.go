@@ -51,10 +51,10 @@ const (
 //
 // .tf files are parsed using the HCL native syntax while .tf.json files are
 // parsed using the HCL JSON syntax.
-func (p *Parser) LoadConfigDir(path string, call StaticModuleCall) (*Module, hcl.Diagnostics) {
-	return p.LoadConfigDirSelective(path, call, SelectiveLoadAll)
+func (p *Parser) LoadConfigDir(path string, pkgRoot *os.Root, call StaticModuleCall) (*Module, hcl.Diagnostics) {
+	return p.LoadConfigDirSelective(path, pkgRoot, call, SelectiveLoadAll)
 }
-func (p *Parser) LoadConfigDirSelective(path string, call StaticModuleCall, load SelectiveLoader) (*Module, hcl.Diagnostics) {
+func (p *Parser) LoadConfigDirSelective(path string, pkgRoot *os.Root, call StaticModuleCall, load SelectiveLoader) (*Module, hcl.Diagnostics) {
 	primaryPaths, overridePaths, _, diags := p.dirFiles(path, "")
 	if diags.HasErrors() {
 		return nil, diags
@@ -65,7 +65,7 @@ func (p *Parser) LoadConfigDirSelective(path string, call StaticModuleCall, load
 	override, fDiags := p.loadFiles(overridePaths, true)
 	diags = append(diags, fDiags...)
 
-	mod, modDiags := NewModule(primary, override, call, path, load)
+	mod, modDiags := NewModule(primary, override, call, path, pkgRoot, load)
 	diags = append(diags, modDiags...)
 
 	diags = finalizeModuleLoadDiagnostics(diags)
@@ -79,7 +79,7 @@ func (p *Parser) LoadConfigDirSelective(path string, call StaticModuleCall, load
 // which wants to use a different strategy to meet the "early evaluation"
 // use-cases. We should continue to use [Parser.LoadConfigDir] for all other
 // callers for now.
-func (p *Parser) LoadConfigDirUneval(path string, load SelectiveLoader) (*Module, hcl.Diagnostics) {
+func (p *Parser) LoadConfigDirUneval(path string, pkgRoot *os.Root, load SelectiveLoader) (*Module, hcl.Diagnostics) {
 	primaryPaths, overridePaths, _, diags := p.dirFiles(path, "")
 	if diags.HasErrors() {
 		return nil, diags
@@ -90,7 +90,7 @@ func (p *Parser) LoadConfigDirUneval(path string, load SelectiveLoader) (*Module
 	override, fDiags := p.loadFiles(overridePaths, true)
 	diags = append(diags, fDiags...)
 
-	mod, modDiags := NewModuleUneval(primary, override, path, load)
+	mod, modDiags := NewModuleUneval(primary, override, path, pkgRoot, load)
 	diags = append(diags, modDiags...)
 
 	diags = finalizeModuleLoadDiagnostics(diags)
