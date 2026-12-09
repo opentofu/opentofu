@@ -211,13 +211,25 @@ func compileInstanceSelectorEnabled(_ context.Context, addr fmt.Stringer, enable
 				})
 			}
 
+			if enabledVal.IsNull() {
+				diags = diags.Append(&hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  "Invalid enabled argument",
+					Detail:   `The given "enabled" argument value is unsuitable: the given value is null.`,
+					Subject:  configgraph.MaybeHCLSourceRange(enabledValuer.ValueSourceRange()),
+					//Expression:  expr,
+					//EvalContext: hclCtx,
+				})
+			}
+
+			if diags.HasErrors() {
+				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(enabledMarks), diags
+			}
+
 			enabledVal, err := convert.Convert(enabledVal, cty.Bool)
 			if err == nil && !enabledVal.IsKnown() {
 				// we will still report what marks we found on the unknown value
 				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(enabledMarks), diags
-			}
-			if err == nil && enabledVal.IsNull() {
-				err = errors.New("must not be null")
 			}
 			if err == nil {
 				err = gocty.FromCtyValue(enabledVal, &enabled)
