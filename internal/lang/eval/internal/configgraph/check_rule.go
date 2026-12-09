@@ -137,10 +137,14 @@ You can correct this by removing references to ephemeral values or by utilizing 
 		errMsg = "This check failed, but has an invalid error message as described in the other accompanying messages."
 	}
 	if err == nil && !rawResult.IsKnown() {
-		err = fmt.Errorf("derived from value that is not yet known")
+		//err = fmt.Errorf("derived from value that is not yet known")
 		// TODO: Also annotate the diagnostic with the "caused by unknown"
 		// annotation, so that the diagnostic renderer can describe where
 		// the unknown values might have come from.
+		// TODO kind of odd, but the current runtime just returns "" if the error message is unknown
+		// BUG: Probably a bug in the current runtime that we are replicating
+		rawResult = cty.StringVal("")
+		errMsg = "This check failed, but has an invalid error message as described in the other accompanying messages."
 	}
 	if err != nil {
 		diags = diags.Append(&hcl.Diagnostic{
