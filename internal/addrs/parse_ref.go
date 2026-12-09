@@ -264,7 +264,7 @@ func parseRef(traversal hcl.Traversal) (*Reference, tfdiags.Diagnostics) {
 			return NewSymbolsAttr(name)
 		})
 	default:
-		if len(traversal) == 1 && isTypeKeyword(traversal.RootName()) {
+		if len(traversal) == 1 && IsTypeKeyword(traversal.RootName()) {
 			return &Reference{
 				Subject:     TypeKeyword(traversal.RootName()),
 				SourceRange: tfdiags.SourceRangeFromHCL(rootRange),
