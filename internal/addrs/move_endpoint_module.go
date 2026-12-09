@@ -152,7 +152,7 @@ func (e *MoveEndpointInModule) InModuleInstance(modInst ModuleInstance) AbsMovea
 		// because it would be expensive to do that repeatedly for every
 		// instance of a module, but if the lengths don't match then that's
 		// _obviously_ wrong.
-		panic("given instance address does not match module address")
+		panic(fmt.Sprintf("given instance address does not match module address: %q in %q", e.module, modInst))
 	}
 	switch relSubject := e.relSubject.(type) {
 	case ModuleInstance:

@@ -342,8 +342,7 @@ func (p *planGlue) validateMoves(ctx context.Context) tfdiags.Diagnostics {
 		filteredMoves := make([]*moveStep, 0, len(moves))
 		for _, move := range moves {
 			isNop := move.to == nil
-			isImplicitNop := move.statement.Implied && move.to.to == nil
-			if isNop || isImplicitNop {
+			if isNop {
 				if nopMove != nil {
 					panic("Assertion: there should only ever be one nopMove")
 				}
@@ -360,8 +359,10 @@ func (p *planGlue) validateMoves(ctx context.Context) tfdiags.Diagnostics {
 			// refers to something that is still declared in the configuration.
 			for _, stepTaken := range moves {
 				move := stepTaken.statement
-				absFrom := move.From.InModuleInstance(nopMove.from.Module)
-				absTo := move.To.InModuleInstance(nopMove.from.Module)
+				src := nopMove.from.Module
+				src = src[:min(len(move.From.Module()), len(src))]
+				absFrom := move.From.InModuleInstance(src)
+				absTo := move.To.InModuleInstance(src)
 				noun := absFrom.Noun()
 				shortNoun := absFrom.ShortNoun()
 
@@ -388,10 +389,16 @@ func (p *planGlue) validateMoves(ctx context.Context) tfdiags.Diagnostics {
 				first := moves[(i+1)%len(moves)]
 				log.Printf("[TRACE] AmbiguousMove: %s -> (%s||%s)", first.from, first.to.from, stepTaken.to.from)
 
-				absFrom := first.statement.From.InModuleInstance(first.from.Module)
-				absTo := first.statement.To.InModuleInstance(first.from.Module)
+				src := first.from.Module
+				srcFrom := src[:min(len(first.statement.From.Module()), len(src))]
+				absFrom := first.statement.From.InModuleInstance(srcFrom)
+				srcTo := src[:min(len(first.statement.To.Module()), len(src))]
+				absTo := first.statement.To.InModuleInstance(srcTo)
 				// This diag input is wrong, but fires in the correct circumstances
-				absOtherTo := stepTaken.statement.To.InModuleInstance(stepTaken.from.Module)
+
+				other := stepTaken.from.Module
+				other = other[:min(len(stepTaken.statement.To.Module()), len(other))]
+				absOtherTo := stepTaken.statement.To.InModuleInstance(other)
 
 				diags = diags.Append(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
