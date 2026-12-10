@@ -153,16 +153,28 @@ func (p *planGlueDestroy) PlanDesiredResourceInstance(ctx context.Context, inst 
 	if inst.Addr.Resource.Resource.Mode == addrs.ManagedResourceMode {
 		obj, diags := p.normalGlue.planDesiredManagedResourceInstance(ctx, inst)
 		result := obj.ResultValue()
-		if p.normalGlue.isTargeting() && !isDeferredVal(result) {
+		if p.normalGlue.isTargeting() {
 			// If we are targeted, everything we depend on is targeted
 			p.targetingMu.Lock()
 			// We rely on the config graph to reach all required instances
 			// during PreProcess.
-			p.additionalTargets.Add(inst.Addr)
-
-			// Config dependencies are already processed here
-			for dep := range obj.StateDependencies.All() {
-				p.additionalTargets.Add(dep.InstanceAddr)
+			depTargeted := false
+			for dep := range inst.RequiredResourceInstances.All() {
+				if p.normalGlue.isTargeted(dep) {
+					depTargeted = true
+					break
+				}
+			}
+			if !depTargeted {
+				for dep := range obj.StateDependencies.All() {
+					if p.normalGlue.isTargeted(dep.InstanceAddr) {
+						depTargeted = true
+						break
+					}
+				}
+			}
+			if depTargeted {
+				p.additionalTargets.Add(inst.Addr)
 			}
 			p.targetingMu.Unlock()
 		}
