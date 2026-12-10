@@ -114,10 +114,6 @@ func (ops *execOperations) ManagedFinalPlan(
 		}
 		ctx = cb(ctx, objAddr, priorVal, configVal, initialPlannedVal)
 	}
-	diags = diags.Append(contextstop.CheckStop(ctx))
-	if diags.HasErrors() {
-		return nil, diags
-	}
 	plannedVal := cty.DynamicVal // reassigned once we have a final value to return
 	if cb := tracer.EndManagedResourceInstanceObjectFinalPlan; cb != nil {
 		priorVal := cty.NullVal(cty.DynamicPseudoType)
@@ -125,7 +121,6 @@ func (ops *execOperations) ManagedFinalPlan(
 			priorVal = prior.State.Value
 		}
 		defer func() { // Extra closure to delay evaluating plannedVal and diags until we actually return
-			diags = diags.Append(contextstop.CheckStop(ctx))
 			cb(ctx, objAddr, priorVal, plannedVal, diags)
 		}()
 	}
@@ -339,14 +334,9 @@ func (ops *execOperations) ManagedApply(
 	if cb := tracer.StartManagedResourceInstanceObjectApply; cb != nil {
 		ctx = cb(ctx, plan.Addr, plan.PriorStateVal, plan.PlannedVal)
 	}
-	diags = diags.Append(contextstop.CheckStop(ctx))
-	if diags.HasErrors() {
-		return nil, diags
-	}
 	resultVal := cty.DynamicVal // reassigned once we have a final value to return
 	if cb := tracer.EndManagedResourceInstanceObjectApply; cb != nil {
 		defer func() { // Extra closure to delay evaluating resultVal and diags until we actually return
-			diags = diags.Append(contextstop.CheckStop(ctx))
 			cb(ctx, plan.Addr, resultVal, diags)
 		}()
 	}
@@ -406,6 +396,10 @@ func (ops *execOperations) ManagedApply(
 		}
 		log.Printf("[TRACE] apply phase: ManagedApply %s pre-apply provisioners finished", plan.Addr)
 	}
+	diags = diags.Append(contextstop.CheckStop(ctx))
+	if diags.HasErrors() {
+		return nil, diags
+	}
 
 	resp := providerClient.ApplyResourceChange(ctx, providers.ApplyResourceChangeRequest{
 		TypeName:        plan.ResourceType,
@@ -415,7 +409,7 @@ func (ops *execOperations) ManagedApply(
 		PlannedIdentity: plan.PlannedIdentity,
 		PlannedPrivate:  plan.ProviderPrivate,
 	})
-	diags = diags.Append(resp.Diagnostics)
+	diags = diags.Append(resp.Diagnostics, contextstop.CheckStop(ctx))
 	if resp.NewState == cty.NilVal {
 		if !plan.PlannedVal.IsNull() && !diags.HasErrors() {
 			diags = diags.Append(tfdiags.Sourceless(
