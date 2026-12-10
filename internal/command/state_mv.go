@@ -416,7 +416,7 @@ func (c StateMvCommand) Execute(args *arguments.StateMv, view views.State) int {
 	diags = diags.Append(backendDiags)
 	if backendDiags.HasErrors() {
 		view.Diagnostics(diags)
-		return 1
+		return ExitStatusFromDiags(diags)
 	}
 
 	// Get schemas, if possible, before writing state
