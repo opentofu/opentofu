@@ -14,6 +14,7 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
+	"github.com/opentofu/opentofu/internal/engine/contextstop"
 	"github.com/opentofu/opentofu/internal/engine/internal/exec"
 	"github.com/opentofu/opentofu/internal/lang/eval"
 	"github.com/opentofu/opentofu/internal/lang/marks"
@@ -387,6 +388,10 @@ func (ops *execOperations) ManagedApply(
 		}
 		log.Printf("[TRACE] apply phase: ManagedApply %s pre-apply provisioners finished", plan.Addr)
 	}
+	diags = diags.Append(contextstop.CheckStop(ctx))
+	if diags.HasErrors() {
+		return nil, diags
+	}
 
 	resp := providerClient.ApplyResourceChange(ctx, providers.ApplyResourceChangeRequest{
 		TypeName:       plan.ResourceType,
@@ -395,7 +400,7 @@ func (ops *execOperations) ManagedApply(
 		PlannedState:   plannedValUnmarked,
 		PlannedPrivate: plan.ProviderPrivate,
 	})
-	diags = diags.Append(resp.Diagnostics)
+	diags = diags.Append(resp.Diagnostics, contextstop.CheckStop(ctx))
 	if resp.NewState == cty.NilVal {
 		if !plan.PlannedVal.IsNull() && !diags.HasErrors() {
 			diags = diags.Append(tfdiags.Sourceless(

@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/configs/configschema"
+	"github.com/opentofu/opentofu/internal/engine/contextstop"
 	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 	"github.com/zclconf/go-cty/cty"
@@ -62,13 +63,17 @@ func OpenEphemeralResourceInstance(
 	if cb := tracer.StartEphemeralResourceInstanceOpen; cb != nil {
 		openCtx = cb(ctx, addr)
 	}
+	diags = diags.Append(contextstop.CheckStop(openCtx))
+	if diags.HasErrors() {
+		return newVal, nil, diags
+	}
 
 	openReq := providers.OpenEphemeralResourceRequest{
 		TypeName: addr.ContainingResource().Resource.Type,
 		Config:   configVal,
 	}
 	openResp := provider.OpenEphemeralResource(openCtx, openReq)
-	diags = diags.Append(openResp.Diagnostics)
+	diags = diags.Append(openResp.Diagnostics, contextstop.CheckStop(openCtx))
 	if diags.HasErrors() {
 		if cb := tracer.EndEphemeralResourceInstanceOpen; cb != nil {
 			cb(openCtx, addr, diags)
@@ -122,6 +127,7 @@ func OpenEphemeralResourceInstance(
 	if cb := tracer.EndEphemeralResourceInstanceOpen; cb != nil {
 		cb(openCtx, addr, diags)
 	}
+	diags = diags.Append(contextstop.CheckStop(openCtx))
 
 	if diags.HasErrors() {
 		// We have an open ephemeral resource, but don't plan to use it due to validation errors
@@ -180,6 +186,7 @@ func OpenEphemeralResourceInstance(
 					if cb := tracer.StartEphemeralResourceInstanceRenew; cb != nil {
 						renewCtx = cb(ctx, addr)
 					}
+					diags = diags.Append(contextstop.CheckStop(renewCtx))
 
 					renewReq := providers.RenewEphemeralResourceRequest{
 						TypeName: addr.Resource.Resource.Type,
@@ -193,6 +200,13 @@ func OpenEphemeralResourceInstance(
 					privateData = renewResp.Private
 					if cb := tracer.EndEphemeralResourceInstanceRenew; cb != nil {
 						cb(renewCtx, addr, diags)
+					}
+					diags = diags.Append(contextstop.CheckStop(renewCtx))
+				case <-time.After(time.Second):
+					diags = diags.Append(contextstop.CheckStop(ctx))
+					if diags.HasErrors() {
+						log.Printf("[ERROR] EphemeralResourceInstanceRenew: Diagnostics contain error while renewing ephemeral %s", diags)
+						return
 					}
 				case closeCtx = <-closeCh:
 					return
