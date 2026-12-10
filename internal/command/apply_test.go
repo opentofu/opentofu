@@ -2540,6 +2540,15 @@ func TestApply_ErroredTfstateCreation(t *testing.T) {
 	if !strings.Contains(stderr, expectedErrored) {
 		t.Errorf("expected stderr to contain %q\nstderr:\n%s", expectedErrored, stderr)
 	}
+	const tfstateFName = "errored.tfstate"
+	smgr := statemgr.NewFilesystem(tfstateFName, encryption.StateEncryptionDisabled())
+	if err := smgr.RefreshState(t.Context()); err != nil {
+		t.Fatalf("expected %q refresh to succeed, but it failed: %s", tfstateFName, err)
+	}
+	resAddr := mustAbsResourceAddr("test_instance.foo")
+	if res := smgr.State().Resource(resAddr); res == nil {
+		t.Fatalf("expected for the errored state file to contain %s", resAddr.String())
+	}
 }
 
 func TestApply_concise(t *testing.T) {
