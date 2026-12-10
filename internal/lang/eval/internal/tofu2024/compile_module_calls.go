@@ -151,6 +151,7 @@ func compileModuleInstanceModuleCalls(
 						// argument. Is that acceptable or do we need to constrain this
 						// only what came from the depends_on argument?
 						childDependencyMarks := repData.AllValueMarks()
+						configgraph.RemoveNonDependencyMarks(childDependencyMarks)
 
 						// We also need to add the per-instance marks.
 						instanceChildDependencyMarks, moreDiags := instanceDeps.Marks(ctx)
