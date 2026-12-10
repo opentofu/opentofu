@@ -73,12 +73,11 @@ func OpenEphemeralResourceInstance(
 		Config:   configVal,
 	}
 	openResp := provider.OpenEphemeralResource(openCtx, openReq)
-	diags = diags.Append(openResp.Diagnostics)
+	diags = diags.Append(openResp.Diagnostics, contextstop.CheckStop(openCtx))
 	if diags.HasErrors() {
 		if cb := tracer.EndEphemeralResourceInstanceOpen; cb != nil {
 			cb(openCtx, addr, diags)
 		}
-		diags = diags.Append(contextstop.CheckStop(openCtx))
 		return newVal, nil, diags
 	}
 
@@ -204,6 +203,7 @@ func OpenEphemeralResourceInstance(
 					}
 					diags = diags.Append(contextstop.CheckStop(renewCtx))
 				case <-time.After(time.Second):
+					diags = diags.Append(contextstop.CheckStop(ctx))
 					if diags.HasErrors() {
 						log.Printf("[ERROR] EphemeralResourceInstanceRenew: Diagnostics contain error while renewing ephemeral %s", diags)
 						return
@@ -232,7 +232,6 @@ func OpenEphemeralResourceInstance(
 		if cb := tracer.EndEphemeralResourceInstanceClose; cb != nil {
 			cb(closeCtx, addr, diags)
 		}
-		diags = diags.Append(contextstop.CheckStop(closeCtx))
 
 		select {
 		case diagsCh <- diags:
