@@ -17,6 +17,7 @@ import (
 	"github.com/opentofu/opentofu/internal/collections"
 	"github.com/opentofu/opentofu/internal/engine/plugins"
 	"github.com/opentofu/opentofu/internal/lang/eval"
+	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/logging"
@@ -339,6 +340,10 @@ func buildPlanChanges(
 	for name, out := range rootOutput.Current {
 		value := withoutDriftMarks(out.Value)
 		if derivedFromDeferredVal(value) {
+			continue
+		}
+
+		if exprs.HasEvalErrors(value) {
 			continue
 		}
 
