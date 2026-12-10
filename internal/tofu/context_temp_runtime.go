@@ -462,13 +462,13 @@ func (c *Context) newEngineApplyTracer() *applying.Tracer {
 				// situations like "tofu console", but the prior state value
 				// cannot be used in the main codepath because the protocol
 				// includes no way to "upgrade" when the provider schema changes.)
-				return h.PreRefresh(addr, addrs.CurrentResourceInstanceObjectGeneration, cty.NullVal(cty.DynamicPseudoType))
+				return h.PreApply(addr, addrs.CurrentResourceInstanceObjectGeneration, plans.Read, cty.NullVal(cty.DynamicPseudoType), cty.NullVal(cty.DynamicPseudoType))
 			})
 			return ctx
 		},
 		EndDataResourceInstanceRead: func(ctx context.Context, addr addrs.AbsResourceInstance, resultVal cty.Value, diags tfdiags.Diagnostics) {
 			c.eachHook(func(h Hook) (HookAction, error) {
-				return h.PostRefresh(addr, addrs.CurrentResourceInstanceObjectGeneration, cty.NullVal(cty.DynamicPseudoType), resultVal)
+				return h.PostApply(addr, addrs.CurrentResourceInstanceObjectGeneration, resultVal, diags.Err())
 			})
 		},
 
