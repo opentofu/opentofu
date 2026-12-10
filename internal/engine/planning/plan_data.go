@@ -85,6 +85,18 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 		ret.ConfigDependencies.Add(dep.CurrentObject())
 	}
 
+	// There are various reasons why we might need to defer final planning
+	// of this to a later round. The following is not exhaustive but is a
+	// placeholder to show where deferral might fit in.
+	if p.desiredResourceInstanceMustBeDeferred(inst, meta) {
+		// For now, we emulate the original engine, which treats
+		// deferral as not-touching the resource at all.
+		// See notes below for potential future enhancements.
+		return &resourceInstanceObject{
+			PlaceholderValue: deferredVal(cty.DynamicVal),
+		}, diags
+	}
+
 	providerInstUnmarked, providerInstMarks := meta.ProviderInstance.Unmark()
 	// TODO: What should we do with these marks, if anything?
 	_ = providerInstMarks
@@ -332,7 +344,7 @@ func (p *planGlue) planDelayedDataResourceInstance(ctx context.Context, inst *ev
 		PrevRunAddr:  inst.Addr,
 		ProviderAddr: providerAddr.Config.Module.ProviderConfigDefault(providerAddr.Config.Config.Provider),
 		Action:       plans.Read,
-		Before:       proposedNewVal, // this is provided to the execgraph_data during read as "priorStateRef"
+		Before:       cty.NullVal(proposedNewVal.Type()), // this is provided to the execgraph_data during read as "priorStateRef"
 		After:        proposedNewVal,
 		ActionReason: reason,
 	}
