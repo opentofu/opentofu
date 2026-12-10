@@ -32,7 +32,8 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 ) (ret *resourceInstanceObject, diags tfdiags.Diagnostics) {
 	ret = &resourceInstanceObject{
 		Addr:               inst.Addr.CurrentObject(),
-		PrevRoundAddr:      inst.Addr.CurrentObject(),
+		UnmovedStateAddr:   inst.Addr.CurrentObject(),
+		MovedStateAddr:     inst.Addr.CurrentObject(),
 		ConfigDependencies: addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 		StateDependencies:  addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 
@@ -220,11 +221,8 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		ret.UpgradedState = prevStateFull
 		ret.UpgradedValue = prevState.Value
 
-		if prevStateInfo.isImplicit() {
-			// due to a quirk in how moves are handled,
-			// if it's an implied move, we save state
-			// in the prevAddr instead of current.
-			ret.PrevRoundAddr = prevStateInfo.from.CurrentObject()
+		if prevStateInfo.isMove() {
+			ret.UnmovedStateAddr = prevStateInfo.from.CurrentObject()
 		}
 
 		// Improve what we know about the potential value
@@ -684,7 +682,8 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 
 	ret := &resourceInstanceObject{
 		Addr:              addr,
-		PrevRoundAddr:     addr,
+		UnmovedStateAddr:  addr,
+		MovedStateAddr:    addr,
 		StateDependencies: addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 		Provider:          meta.Provider,
 
@@ -724,7 +723,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 		if addr.IsCurrent() {
 			// We were part of a move already and can safely be ignored
 			log.Printf("[TRACE] Potentially orphaned resource %s was recorded as being moved to %s and is therefore not orphaned", currentRunAddr, *movedToAddress)
-			return ret, diags
+			return nil, diags
 		}
 	} else {
 		var movedDiags tfdiags.Diagnostics
@@ -739,7 +738,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 
 		// Update the currentRunAddress to match the move
 		currentRunAddr = *movedToAddress
-		ret.PrevRoundAddr = currentRunAddr.Object(addr.DeposedKey)
+		ret.MovedStateAddr = currentRunAddr.Object(addr.DeposedKey)
 
 		// Discover true configMeta based on state moves
 		movedObj := movedToAddress.Object(addr.DeposedKey)

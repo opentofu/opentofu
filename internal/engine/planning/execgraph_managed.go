@@ -368,7 +368,7 @@ func (b *execGraphBuilder) managedResourceInstanceChangeInputs(
 			// Delete or forget are the only reasonable actions for a deposed object.
 			panic(fmt.Sprintf("cannot perform %s on %s", plannedChange.Action, plannedChange.PrevRunAddr))
 		}
-		prevAddrRef := b.lower.ConstantResourceInstAddr(plannedChange.PrevRunAddr)
+		prevAddrRef := b.lower.ConstantResourceInstAddr(plannedChange.Addr)
 		dkRef := b.lower.ConstantDeposedKey(plannedChange.DeposedKey)
 		prior = b.lower.ManagedAlreadyDeposed(prevAddrRef, dkRef)
 		metadata = b.lower.ManagedDeposedMeta(prevAddrRef, dkRef, prior)
@@ -381,7 +381,7 @@ func (b *execGraphBuilder) managedResourceInstanceChangeInputs(
 		metadata = b.lower.ResourceInstanceCurrentMeta(newAddrRef, execgraph.NilResultRef[*exec.ResourceInstanceObject]())
 		desired = b.lower.ResourceInstanceDesired(metadata)
 	case plans.Delete, plans.Forget:
-		prevAddrRef := b.lower.ConstantResourceInstAddr(plannedChange.PrevRunAddr)
+		prevAddrRef := b.lower.ConstantResourceInstAddr(plannedChange.Addr)
 		prior = b.lower.ResourceInstancePrior(prevAddrRef)
 		metadata = b.lower.ResourceInstanceCurrentMeta(prevAddrRef, prior)
 	default:
@@ -390,15 +390,12 @@ func (b *execGraphBuilder) managedResourceInstanceChangeInputs(
 		if plannedChange.PrevRunAddr.Equal(plannedChange.Addr) {
 			prevAddrRef = newAddrRef
 		} else {
-			prevAddrRef = b.lower.ConstantResourceInstAddr(plannedChange.PrevRunAddr)
+			prevAddrRef = b.lower.ConstantResourceInstAddr(plannedChange.Addr)
 		}
 
 		prior = b.lower.ResourceInstancePrior(prevAddrRef)
 		metadata = b.lower.ResourceInstanceCurrentMeta(newAddrRef, prior)
 		desired = b.lower.ResourceInstanceDesired(metadata)
-		if !plannedChange.PrevRunAddr.Equal(plannedChange.Addr) {
-			prior = b.lower.ManagedChangeAddr(prior, newAddrRef)
-		}
 	}
 	return metadata, desired, prior, plannedValue
 }

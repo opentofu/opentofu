@@ -50,7 +50,7 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 
 	ret = &resourceInstanceObject{
 		Addr:               inst.Addr.CurrentObject(),
-		PrevRoundAddr:      inst.Addr.CurrentObject(),
+		MovedStateAddr:     inst.Addr.CurrentObject(),
 		ConfigDependencies: addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 		Provider:           meta.Provider,
 
@@ -74,11 +74,8 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 		return ret, diags
 	}
 
-	if prevStateInfo.isImplicit() {
-		// due to a quirk in how moves are handled,
-		// if it's an implied move, we save state
-		// in the prevAddr instead of current.
-		ret.PrevRoundAddr = prevStateInfo.from.CurrentObject()
+	if prevStateInfo.isMove() {
+		ret.UnmovedStateAddr = prevStateInfo.from.CurrentObject()
 	}
 
 	for dep := range inst.RequiredResourceInstances.All() {
@@ -129,7 +126,7 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 
 			ret.PlannedChange = &plans.ResourceInstanceChange{
 				Addr:        ret.Addr.InstanceAddr,
-				PrevRunAddr: ret.PrevRoundAddr.InstanceAddr,
+				PrevRunAddr: ret.MovedStateAddr.InstanceAddr,
 				ProviderAddr: addrs.AbsProviderConfig{
 					// FIXME: This is a lossy shim to the old-style provider instance
 					// address representation, since our old models aren't yet updated
@@ -362,7 +359,7 @@ func (p *planGlue) planOrphanDataResourceInstance(ctx context.Context, addr addr
 
 	ret := &resourceInstanceObject{
 		Addr:               addr.CurrentObject(),
-		PrevRoundAddr:      addr.CurrentObject(),
+		MovedStateAddr:     addr.CurrentObject(),
 		ConfigDependencies: addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 		Provider:           state.ProviderInstanceAddr.Config.Config.Provider,
 		PlaceholderValue:   cty.NullVal(cty.DynamicPseudoType),
@@ -378,7 +375,7 @@ func (p *planGlue) planOrphanDataResourceInstance(ctx context.Context, addr addr
 		// For data resources, moves only happen implicitly, and so
 		// we don't have to worry if there's already a state here.
 		log.Printf("[TRACE] Potentially orphaned resource %s was recorded as being moved to %s and is therefore not orphaned", currentRunAddr, *movedToAddress)
-		return ret, diags
+		return nil, diags
 	}
 
 	// TODO: during destroy, we need to do an early read here.
