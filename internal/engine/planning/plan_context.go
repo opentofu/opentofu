@@ -68,6 +68,13 @@ type planContext struct {
 	generateConfigPath   string
 
 	driftCausingChanges map[driftMark]struct{}
+
+	// Cache for upgrades and refreshes between destroy plan desired/orphaned
+	// TODO unify the whole resource result object system, this is a mess
+	upgradeCacheMu sync.Mutex
+	upgradeCache   addrs.Map[addrs.AbsResourceInstanceObject, managedProcessResult]
+	refreshCacheMu sync.Mutex
+	refreshCache   addrs.Map[addrs.AbsResourceInstanceObject, managedProcessResult]
 }
 
 func newPlanContext(evalCtx *eval.EvalContext, prevRoundState *states.State, providers plugins.Providers, opts *PlanOpts) *planContext {
@@ -91,6 +98,9 @@ func newPlanContext(evalCtx *eval.EvalContext, prevRoundState *states.State, pro
 		generateConfigPath:   opts.GenerateConfigPath,
 
 		driftCausingChanges: map[driftMark]struct{}{},
+
+		upgradeCache: addrs.MakeMap[addrs.AbsResourceInstanceObject, managedProcessResult](),
+		refreshCache: addrs.MakeMap[addrs.AbsResourceInstanceObject, managedProcessResult](),
 	}
 }
 
