@@ -2536,7 +2536,10 @@ func TestApply_ErroredTfstateCreation(t *testing.T) {
 	if !strings.Contains(stderr, expected) {
 		t.Errorf("expected stderr to contain %q\nstderr:\n%s", expected, stderr)
 	}
-
+	const expectedErrored = "tofu state push errored.tfstate"
+	if !strings.Contains(stderr, expectedErrored) {
+		t.Errorf("expected stderr to contain %q\nstderr:\n%s", expectedErrored, stderr)
+	}
 }
 
 func TestApply_concise(t *testing.T) {
