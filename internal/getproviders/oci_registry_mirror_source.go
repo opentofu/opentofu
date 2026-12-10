@@ -16,8 +16,8 @@ import (
 
 	"github.com/apparentlymart/go-versions/versions"
 	ociv1 "github.com/opencontainers/image-spec/specs-go/v1"
-	orasErrors "oras.land/oras-go/v2/errdef"
-	orasRegistryErrors "oras.land/oras-go/v2/registry/remote/errcode"
+	orasErrors "github.com/oras-project/oras-go/v3/errdef"
+	orasRegistryErrors "github.com/oras-project/oras-go/v3/registry/remote/errcode"
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/tracing"

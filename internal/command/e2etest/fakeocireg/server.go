@@ -11,7 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 
-	orasOCI "oras.land/oras-go/v2/content/oci"
+	orasOCI "github.com/oras-project/oras-go/v3/content/oci"
 )
 
 // NewServer returns a preconfigured and started [httptest.Server] that
