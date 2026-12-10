@@ -160,8 +160,8 @@ func (ops *execOperations) Finish(ctx context.Context, updateOutputs bool) (*sta
 					// Not saved
 					continue
 				}
-				unmarkedVal, _ := v.UnmarkDeep()
-				sensitive := v.HasMark(marks.Sensitive)
+				unmarkedVal, valMarks := v.UnmarkDeep()
+				sensitive := valMarks.Has(marks.Sensitive)
 				deprecated := "" // TODO
 				finalState.EnsureModule(addrs.RootModuleInstance).SetOutputValue(k, unmarkedVal, sensitive, deprecated)
 			} else {

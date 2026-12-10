@@ -98,6 +98,7 @@ func compileProviderConfig(
 			// depends_on argument, which got evaluated as part of the instance
 			// selector just as a convenient once-per-resource evaluation hook.
 			repetitionMarks := repData.AllValueMarks()
+			configgraph.RemoveNonDependencyMarks(repetitionMarks)
 
 			// Some language features related to resource blocks cause extra
 			// transformations of the configuration value, so we'll deal
@@ -114,6 +115,11 @@ func compileProviderConfig(
 					if len(instDepMarks) != 0 {
 						v = v.WithMarks(instDepMarks)
 					}
+
+					if configSchema != nil {
+						diags = diags.Append(configSchema.Block.ValidateEphemeralReferences(v))
+					}
+
 					return v, diags
 				},
 			), "Value of %s", providerAddr)

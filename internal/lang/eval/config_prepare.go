@@ -16,6 +16,7 @@ import (
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/configgraph"
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/evalglue"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
+	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
@@ -84,7 +85,7 @@ func (v *preparationGlue) ResourceInstanceValue(ctx context.Context, ri *configg
 		return cty.DynamicVal, diags
 	}
 
-	configValUnmarked, _ := configVal.UnmarkDeep()
+	configValUnmarked, configMarks := configVal.UnmarkDeepWithPaths()
 	validateDiags := v.providers.ValidateResourceConfig(ctx, ri.Provider, ri.Addr.Resource.Resource.Mode, ri.Addr.Resource.Resource.Type, configValUnmarked)
 	diags = diags.Append(validateDiags)
 	if diags.HasErrors() {
@@ -108,9 +109,14 @@ func (v *preparationGlue) ResourceInstanceValue(ctx context.Context, ri *configg
 	// it's not competing with other expensive work like performing transitive
 	// reduction on a dag, etc. The main problem seems to be that it allocates
 	// a _lot_ of temporary objects, and so there's lots of GC pressure.
-	proposed := objchange.ProposedNew(
-		schema.Block, cty.UnknownVal(schema.Block.ImpliedType()), configVal,
+	proposedUnmarked := objchange.ProposedNew(
+		schema.Block, cty.UnknownVal(schema.Block.ImpliedType()), configValUnmarked,
 	)
+
+	proposed := proposedUnmarked.MarkWithPaths(marks.CombinePathValueMarks(
+		configMarks,
+		schema.Block.ValueMarks(proposedUnmarked, nil, new(ri.Addr)),
+	))
 
 	// Handle provisioners validate
 	for _, prov := range ri.CreateProvisioners {

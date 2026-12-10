@@ -179,7 +179,7 @@ func TestCompileModuleInstanceOutputValuesValue(t *testing.T) {
 			// is already well-tested elsewhere, and scope binding in particular
 			// is tested in [TestCompileModuleInstanceOutputValues].
 			declScope := exprs.FlatScopeForTesting(nil)
-			gotOutputs := compileModuleInstanceOutputValues(t.Context(), configs, declScope, addrs.RootModuleInstance, nil)
+			gotOutputs := compileModuleInstanceOutputValues(t.Context(), configs, declScope, addrs.RootModuleInstance.Child("foo", addrs.NoKey), nil) // TODO test root vs non root modules
 			gotOutput := gotOutputs[test.Config.Addr()]
 			if gotOutput == nil {
 				t.Fatalf("no compiled version of %s in result", test.Config.Addr())
