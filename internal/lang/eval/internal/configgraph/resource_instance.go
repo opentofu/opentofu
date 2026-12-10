@@ -288,7 +288,7 @@ func (ri *ResourceInstance) Value(ctx context.Context) (v cty.Value, diags tfdia
 			}
 		}
 
-		if diags.HasErrors() {
+		if diags.HasErrors() || exprs.HasEvalErrors(configVal) {
 			configVal = exprs.AsEvalError(cty.DynamicVal)
 		}
 

@@ -17,6 +17,7 @@ import (
 	"github.com/opentofu/opentofu/internal/engine/internal/exec"
 	"github.com/opentofu/opentofu/internal/lang/eval"
 	"github.com/opentofu/opentofu/internal/lang/evalchecks"
+	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/plans"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
@@ -186,6 +187,11 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		return ret, diags
 	}
 
+	if exprs.IsEvalError(inst.ConfigVal) {
+		// Early return due to error, we have done as much as we reasonably can here
+		return ret, diags
+	}
+
 	isGeneratingConfiguration := PlaceholderForGeneratedConfigImport.Type().Equals(inst.ConfigVal.Type())
 	if !isGeneratingConfiguration {
 		validateDiags := resourceType.ValidateConfig(ctx, inst.ConfigVal)
@@ -219,6 +225,13 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		}
 		ret.UpgradedState = prevStateFull
 		ret.UpgradedValue = prevState.Value
+		ret.UpgradedIdentity = prevState.Identity
+
+		// Prior to refresh, we need to set the refresh fields here
+		// This handles the case where Refresh never happens (errors or flag)
+		ret.RefreshedState = ret.UpgradedState
+		ret.RefreshedValue = ret.UpgradedValue
+		ret.RefreshedIdentity = ret.UpgradedIdentity
 
 		if prevStateInfo.isImplicit() {
 			// due to a quirk in how moves are handled,
@@ -263,6 +276,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		if prevState != nil {
 			ret.PlaceholderValue = prevState.Value
 			ret.UpgradedValue = prevState.Value
+			ret.UpgradedIdentity = prevState.Identity
 
 			if isGeneratingConfiguration {
 				// Pretend the configuration always was the imported value.
@@ -297,9 +311,11 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 						Importing:       planImport,
 						GeneratedConfig: planGenConfig,
 
-						Action: plans.Update,
-						Before: prevState.Value,
-						After:  prevState.Value,
+						Action:         plans.Update,
+						Before:         prevState.Value,
+						BeforeIdentity: prevState.Identity,
+						After:          prevState.Value,
+						AfterIdentity:  prevState.Identity,
 					}
 				}()
 			}
@@ -328,6 +344,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		if prevState != nil {
 			// Update refreshed and config value before we mess with drift marks
 			ret.RefreshedValue = prevState.Value
+			ret.RefreshedIdentity = prevState.Identity
 			if isGeneratingConfiguration {
 				// Pretend the configuration always was the refreshed value.
 				configVal = prevState.Value
@@ -385,9 +402,9 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 	}
 
 	// Our best guess as to what the current value is (probably cty.NullVal)
-	current := resources.ValueWithPrivate{Value: ret.PlaceholderValue}
+	current := resources.ManagedResourceStateWithIdentity{ValueWithPrivate: resources.ValueWithPrivate{Value: ret.PlaceholderValue}}
 	if prevState != nil {
-		current = prevState.ValueWithPrivate
+		current = *prevState
 	}
 
 	planChangesCtx := ctx
@@ -591,7 +608,9 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		Private:         planResp.Planned.Private,
 		Action:          plannedAction,
 		Before:          planResp.Current.Value,
+		BeforeIdentity:  planResp.Current.Identity,
 		After:           planResp.Planned.Value,
+		AfterIdentity:   planResp.Planned.Identity,
 
 		Importing:       planImport,
 		GeneratedConfig: planGenConfig,
@@ -784,6 +803,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	}
 	ret.PlaceholderValue = prevState.Value
 	ret.UpgradedValue = prevState.Value
+	ret.UpgradedIdentity = prevState.Identity
 
 	// Include destroy provisioner dependencies
 	for _, p := range meta.PostCreateProvisioners {
@@ -813,6 +833,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 		}
 		ret.PlaceholderValue = prevState.Value
 		ret.RefreshedValue = prevState.Value
+		ret.RefreshedIdentity = prevState.Identity
 	}
 
 	if prevState.Value.IsNull() {
@@ -829,7 +850,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	}
 
 	planResp, planDiags := resourceType.PlanChanges(ctx, &resources.ManagedResourcePlanRequest{
-		Current:      prevState.ValueWithPrivate,
+		Current:      *prevState,
 		DesiredValue: cty.NilVal, // we want to destroy this object
 	}, addr)
 	diags = diags.Append(planDiags)
@@ -884,8 +905,10 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 		RequiredReplace: planResp.RequiresReplace,
 		Private:         planResp.Planned.Private,
 		Action:          action,
-		Before:          prevState.Value,
+		Before:          planResp.Current.Value,
+		BeforeIdentity:  planResp.Current.Identity,
 		After:           planResp.Planned.Value,
+		AfterIdentity:   planResp.Planned.Identity,
 
 		// TODO: ActionReason, but need to figure out how to get the information
 		// we'd need for that into here. For example, to report that the
@@ -1041,10 +1064,10 @@ func processImport(
 
 	// Fake updatedState for refresh
 	importStateFull := &states.ResourceInstanceObjectFullSrc{
-		Private: importState.Private,
-		Status:  states.ObjectReady,
-		//TODO ProviderInstanceAddr: providerInst,
-		ResourceType: addr.InstanceAddr.Resource.Resource.Type,
+		Private:              importState.Private,
+		Status:               states.ObjectReady,
+		ProviderInstanceAddr: providerInst,
+		ResourceType:         addr.InstanceAddr.Resource.Resource.Type,
 	}
 
 	diags = diags.Append(encodeManagedResourceStateWithIdentity(ctx, addr, resourceType, importState, importStateFull, "resource import"))

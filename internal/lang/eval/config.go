@@ -159,7 +159,7 @@ func CollectRootModuleOutputs(ctx context.Context, rootModuleInstance evalglue.C
 			deps.Add(dep.Addr)
 		}
 
-		val = configgraph.PrepareOutgoingValue(val)
+		val = configgraph.WithoutResourceInstanceMarks(val)
 		result[key] = RootModuleOutput{val, deps}
 	}
 	return result

@@ -79,6 +79,11 @@ func (v *preparationGlue) ResourceInstanceValue(ctx context.Context, ri *configg
 		return cty.DynamicVal, diags
 	}
 
+	if exprs.IsEvalError(configVal) {
+		// Early return due to error
+		return cty.DynamicVal, diags
+	}
+
 	configValUnmarked, _ := configVal.UnmarkDeep()
 	validateDiags := v.providers.ValidateResourceConfig(ctx, ri.Provider, ri.Addr.Resource.Resource.Mode, ri.Addr.Resource.Resource.Type, configValUnmarked)
 	diags = diags.Append(validateDiags)

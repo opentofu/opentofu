@@ -133,26 +133,33 @@ func (ops *execOperations) ManagedFinalPlan(
 	providerAddr := providerConfigAddr.Config.Config.Provider
 	resourceType := resources.NewManagedResourceType(providerAddr, resourceTypeName, providerClient)
 
-	var desiredVal, currentVal cty.Value
+	var desiredVal, currentVal, currentIdentity cty.Value
 	var currentPrivate []byte
+	var ignoreChangesPaths []cty.Path
 	if desired != nil {
 		desiredVal, moreDiags = ops.resourceDependenciesMissingCheck("resource", instAddr.String(), desired.ConfigVal)
 		diags = diags.Append(moreDiags)
 		if moreDiags.HasErrors() {
 			return nil, diags
 		}
+		ignoreChangesPaths = desired.IgnoreChangesPaths
 	}
 	if prior != nil {
 		currentVal = prior.State.Value
 		currentPrivate = prior.State.Private
+		currentIdentity = prior.State.Identity
 	}
 
 	resp, moreDiags := resourceType.PlanChanges(ctx, &resources.ManagedResourcePlanRequest{
-		Current: resources.ValueWithPrivate{
-			Value:   currentVal,
-			Private: currentPrivate,
+		Current: resources.ManagedResourceStateWithIdentity{
+			ValueWithPrivate: resources.ValueWithPrivate{
+				Value:   currentVal,
+				Private: currentPrivate,
+			},
+			Identity: currentIdentity,
 		},
-		DesiredValue: desiredVal,
+		DesiredValue:       desiredVal,
+		IgnoreChangesPaths: ignoreChangesPaths,
 	}, objAddr)
 	diags = diags.Append(moreDiags)
 	if moreDiags.HasErrors() {
@@ -176,6 +183,7 @@ func (ops *execOperations) ManagedFinalPlan(
 		PriorStateVal:             resp.Current.Value,
 		ConfigVal:                 resp.DesiredValue,
 		PlannedVal:                resp.Planned.Value,
+		PlannedIdentity:           resp.Planned.Identity,
 		ProvisionersBefore:        provisionersBefore,
 		ProvisionersAfter:         provisionersAfter,
 		ProviderInstance:          providerConfigAddr,
@@ -389,11 +397,12 @@ func (ops *execOperations) ManagedApply(
 	}
 
 	resp := providerClient.ApplyResourceChange(ctx, providers.ApplyResourceChangeRequest{
-		TypeName:       plan.ResourceType,
-		PriorState:     priorValUnmarked,
-		Config:         configValUnmarked,
-		PlannedState:   plannedValUnmarked,
-		PlannedPrivate: plan.ProviderPrivate,
+		TypeName:        plan.ResourceType,
+		PriorState:      priorValUnmarked,
+		Config:          configValUnmarked,
+		PlannedState:    plannedValUnmarked,
+		PlannedIdentity: plan.PlannedIdentity,
+		PlannedPrivate:  plan.ProviderPrivate,
 	})
 	diags = diags.Append(resp.Diagnostics)
 	if resp.NewState == cty.NilVal {
