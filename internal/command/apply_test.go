@@ -20,8 +20,10 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+	"github.com/google/uuid"
 	"github.com/opentofu/opentofu/internal/command/arguments"
 	"github.com/opentofu/opentofu/internal/command/workdir"
+	"github.com/opentofu/opentofu/internal/states/statefile"
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
@@ -2459,6 +2461,82 @@ func TestApply_CreateBeforeDestroyWithRefreshFalse(t *testing.T) {
 	if !strings.Contains(stdout, "Apply complete! Resources: 1 added, 0 changed, 1 destroyed.") {
 		t.Fatalf("bad: output should contain 'notsensitive' output\n%s", stdout)
 	}
+}
+
+func TestApply_ErroredTfstateCreation(t *testing.T) {
+	td := t.TempDir()
+	testCopyDir(t, testFixturePath("apply"), td)
+	t.Chdir(td)
+
+	p := testProvider()
+	p.GetProviderSchemaResponse = &providers.GetProviderSchemaResponse{
+		ResourceTypes: map[string]providers.Schema{
+			"test_instance": {
+				Block: &configschema.Block{
+					Attributes: map[string]*configschema.Attribute{
+						"id":  {Type: cty.String, Computed: true},
+						"ami": {Type: cty.String, Optional: true},
+					},
+				},
+			},
+		},
+	}
+	p.PlanResourceChangeFn = func(req providers.PlanResourceChangeRequest) providers.PlanResourceChangeResponse {
+		vm := req.Config.AsValueMap()
+		vm["id"] = cty.UnknownVal(cty.String)
+		return providers.PlanResourceChangeResponse{
+			PlannedState: cty.ObjectVal(vm),
+		}
+	}
+	statePath := filepath.Join(td, "specific.tfstate")
+	backupPath := filepath.Join(td, "backup.tfstate")
+
+	f, err := os.OpenFile(statePath, os.O_RDWR|os.O_CREATE, 0666)
+	if err != nil {
+		t.Fatalf("failed to open state path file: %s", err)
+	}
+	if err := statefile.WriteIndent(statefile.New(states.NewState(), "", 0), f, encryption.StateEncryptionDisabled()); err != nil {
+		t.Fatalf("failed to write the empty state file: %s", err)
+	}
+	_ = f.Close()
+
+	// Having a directory where tofu is instructed to write the backup file will end up in state persistence flow failure, forcing the creation of errored.tfstate.
+	if err := os.Mkdir(backupPath, 0644); err != nil {
+		t.Fatalf("failed to create a directory %q: %s", backupPath, err)
+	}
+	p.ApplyResourceChangeFn = func(req providers.ApplyResourceChangeRequest) providers.ApplyResourceChangeResponse {
+		vm := req.Config.AsValueMap()
+		vm["id"] = cty.StringVal(uuid.NewString())
+		return providers.ApplyResourceChangeResponse{
+			NewState: cty.ObjectVal(vm),
+		}
+	}
+
+	view, done := testView(t)
+
+	meta := Meta{
+		WorkingDir:       workdir.NewDir("."),
+		testingOverrides: metaOverridesForProvider(p),
+		View:             view,
+	}
+
+	args := []string{
+		"-auto-approve",
+		"-state-out=specific.tfstate",
+		"-backup=backup.tfstate",
+		"-no-color",
+	}
+	code := RunCommander(t, ApplyCommander(), meta, args)
+	output := done(t)
+	if code == 0 {
+		t.Errorf("expected non-zero error code. got %d", code)
+	}
+	stderr := output.Stderr()
+	const expected = "backup.tfstate: is a directory"
+	if !strings.Contains(stderr, expected) {
+		t.Errorf("expected stderr to contain %q\nstderr:\n%s", expected, stderr)
+	}
+
 }
 
 func TestApply_concise(t *testing.T) {
