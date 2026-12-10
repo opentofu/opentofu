@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	orasregistry "oras.land/oras-go/v2/registry"
+	orasregistry "github.com/oras-project/oras-go/v3/registry"
 )
 
 // ParseRepositoryAddressPrefix attempts to parse the given string as the compact

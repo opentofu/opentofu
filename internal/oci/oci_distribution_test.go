@@ -14,7 +14,8 @@ import (
 
 	"github.com/opentofu/opentofu/internal/command/cliconfig/ociauthconfig"
 	"github.com/opentofu/opentofu/internal/command/e2etest/fakeocireg"
-	orasRemote "oras.land/oras-go/v2/registry/remote"
+	orasRemote "github.com/oras-project/oras-go/v3/registry/remote"
+	orasProperties "github.com/oras-project/oras-go/v3/registry/remote/properties"
 )
 
 func TestOCICredentialsLookupEnv_DockerCredHelper(t *testing.T) {
@@ -81,7 +82,7 @@ func TestGetOCIRepositoryORASClient_PerRepositoryCredentials(t *testing.T) {
 				t.Fatalf("failed creating credential: %s", err)
 			}
 
-			credentials, err := client.Credential(ctx, "registry.example.com")
+			credentials, err := client.CredentialFunc(ctx, orasProperties.Resource{Registry: "registry.example.com", Path: "repo-" + id})
 			if err != nil {
 				t.Fatalf("failed resolving credential: %s", err)
 			}
@@ -137,12 +138,12 @@ func TestGetOciRepositoryNoPing(t *testing.T) {
 		t.Fatal("failed creating oci repository store, expected orasRemote.Repository")
 	}
 
-	if repo.Reference.Registry != registryAddr {
-		t.Errorf("wrong registry; got %q, want %q", repo.Reference.Registry, registryAddr)
+	if repo.Reference().Registry != registryAddr {
+		t.Errorf("wrong registry; got %q, want %q", repo.Reference().Registry, registryAddr)
 	}
 
-	if repo.Reference.Repository != repositoryName {
-		t.Errorf("wrong repository name; got %q, want %q", repo.Reference.Repository, repositoryName)
+	if repo.Reference().Repository != repositoryName {
+		t.Errorf("wrong repository name; got %q, want %q", repo.Reference().Repository, repositoryName)
 	}
 }
 
