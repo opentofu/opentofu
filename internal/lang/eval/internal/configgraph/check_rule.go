@@ -121,10 +121,14 @@ You can correct this by removing references to sensitive values, or by carefully
 		errMsg = "This check failed, but has an invalid error message as described in the other accompanying messages."
 	}
 	if err == nil && !rawResult.IsKnown() {
-		err = fmt.Errorf("derived from value that is not yet known")
+		//err = fmt.Errorf("derived from value that is not yet known")
 		// TODO: Also annotate the diagnostic with the "caused by unknown"
 		// annotation, so that the diagnostic renderer can describe where
 		// the unknown values might have come from.
+		// TODO kind of odd, but the current runtime just returns "" if the error message is unknown
+		// BUG: Probably a bug in the current runtime that we are replicating
+		rawResult = cty.StringVal("")
+		errMsg = "This check failed, but has an invalid error message as described in the other accompanying messages."
 	}
 	if err != nil {
 		diags = diags.Append(&hcl.Diagnostic{
@@ -134,7 +138,7 @@ You can correct this by removing references to sensitive values, or by carefully
 			Subject:  r.ErrorMessageValuer.ValueSourceRange().ToHCL().Ptr(),
 		})
 	}
-	if errMsg != "" {
+	if errMsg != "" || err != nil {
 		return errMsg, diags
 	}
 	// TODO: Handle "deprecated" marks, adding any deprecation-related
@@ -207,6 +211,10 @@ func CheckAllRulesDefault(ctx context.Context, addr addrs.Checkable, checkType a
 		rules,
 		func(ruleDeclRange tfdiags.SourceRange, status checks.Status, errMsg string) tfdiags.Diagnostics {
 			checks.ReportCheckInContext(ctx, addr, checkType, status, errMsg)
+			if !checks.ContextHasSeverity(ctx) {
+				// We don't report checks results in certain operations (static eval, validate)
+				return nil
+			}
 			var diags tfdiags.Diagnostics
 			if status == checks.StatusFail {
 				diags = diags.Append(&hcl.Diagnostic{
@@ -214,6 +222,9 @@ func CheckAllRulesDefault(ctx context.Context, addr addrs.Checkable, checkType a
 					Summary:  checkType.Description() + " failed",
 					Detail:   fmt.Sprintf("%s\n\nThis problem was reported by the %s at %s.", errMsg, errType, ruleDeclRange.StartString()),
 					Subject:  MaybeHCLSourceRange(rng),
+					Extra: &addrs.CheckRuleDiagnosticExtra{
+						CheckRule: addrs.NewCheckRule(addr, checkType, 0),
+					},
 				})
 			} else if status == checks.StatusUnknown && checkType == addrs.CheckAssertion {
 				// Check assertions warn if a status is unknown.
