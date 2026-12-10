@@ -7,6 +7,7 @@ package views
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 
 	"github.com/mitchellh/colorstring"
@@ -641,6 +642,11 @@ func testStatus(status moduletest.Status) string {
 func SaveErroredTestStateFile(state *states.State, run *moduletest.Run, file *moduletest.File, view Test) {
 	var diags tfdiags.Diagnostics
 	localFileSystem := statemgr.NewFilesystem("errored_test.tfstate", encryption.StateEncryptionDisabled())
+	// lock/unlock to ensure that the state file is closed once it's persisted
+	lid, _ := localFileSystem.Lock(context.Background(), &statemgr.LockInfo{ID: "test-errors"})
+	defer func() {
+		_ = localFileSystem.Unlock(context.Background(), lid)
+	}()
 	stateFile := statemgr.NewStateFile()
 	stateFile.State = state
 
