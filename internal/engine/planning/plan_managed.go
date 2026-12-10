@@ -211,7 +211,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		}
 
 		var prevStateFull *states.ResourceInstanceObjectFullSrc
-		prevState, prevStateFull, moreDiags = processMoveOrUpgrade(
+		prevState, prevStateFull, moreDiags = p.processMoveOrUpgrade(
 			ctx,
 			inst.Addr.CurrentObject(),
 			meta.Provider,
@@ -328,7 +328,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 	}
 
 	if !p.planCtx.skipRefresh {
-		prevState, ret.RefreshedState, moreDiags = processRefresh(
+		prevState, ret.RefreshedState, moreDiags = p.processRefresh(
 			ctx,
 			inst.Addr.CurrentObject(),
 			providerInst,
@@ -796,7 +796,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	ret.ProviderInst = providerInstAddr
 
 	var prevState *resources.ManagedResourceStateWithIdentity
-	prevState, ret.UpgradedState, moreDiags = processMoveOrUpgrade(ctx, addr, meta.Provider, resourceType, stateSrc, movedToAddress != nil)
+	prevState, ret.UpgradedState, moreDiags = p.processMoveOrUpgrade(ctx, addr, meta.Provider, resourceType, stateSrc, movedToAddress != nil)
 	diags = diags.Append(moreDiags)
 	if diags.HasErrors() {
 		return ret, diags
@@ -804,6 +804,12 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	ret.PlaceholderValue = prevState.Value
 	ret.UpgradedValue = prevState.Value
 	ret.UpgradedIdentity = prevState.Identity
+
+	// Prior to refresh, we need to set the refresh fields here
+	// This handles the case where Refresh never happens (errors or flag)
+	ret.RefreshedState = ret.UpgradedState
+	ret.RefreshedValue = ret.UpgradedValue
+	ret.RefreshedIdentity = ret.UpgradedIdentity
 
 	// Include destroy provisioner dependencies
 	for _, p := range meta.PostCreateProvisioners {
@@ -818,7 +824,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	}
 
 	if !p.planCtx.skipRefresh {
-		prevState, ret.RefreshedState, moreDiags = processRefresh(
+		prevState, ret.RefreshedState, moreDiags = p.processRefresh(
 			ctx,
 			addr,
 			providerInstAddr,
@@ -953,7 +959,12 @@ func (p *planGlue) managedResourceType(ctx context.Context, meta *exec.ResourceI
 
 }
 
-func processMoveOrUpgrade(
+type managedProcessResult struct {
+	value *resources.ManagedResourceStateWithIdentity
+	state *states.ResourceInstanceObjectFullSrc
+}
+
+func (p *planGlue) processMoveOrUpgrade(
 	ctx context.Context,
 	addr addrs.AbsResourceInstanceObject,
 	provider addrs.Provider,
@@ -961,6 +972,13 @@ func processMoveOrUpgrade(
 	prevRoundState *states.ResourceInstanceObjectFullSrc,
 	isMove bool,
 ) (*resources.ManagedResourceStateWithIdentity, *states.ResourceInstanceObjectFullSrc, tfdiags.Diagnostics) {
+	p.planCtx.upgradeCacheMu.Lock()
+	cached, ok := p.planCtx.upgradeCache.GetOk(addr)
+	p.planCtx.upgradeCacheMu.Unlock()
+	if ok {
+		return cached.value, cached.state, nil
+	}
+
 	var diags tfdiags.Diagnostics
 	tracer := contextTracer(ctx)
 
@@ -1027,6 +1045,10 @@ func processMoveOrUpgrade(
 
 	diags = diags.Append(encodeManagedResourceStateWithIdentity(ctx, addr, resourceType, updatedState, prevRoundState, action))
 
+	p.planCtx.upgradeCacheMu.Lock()
+	p.planCtx.upgradeCache.Put(addr, managedProcessResult{updatedState, prevRoundState})
+	p.planCtx.upgradeCacheMu.Unlock()
+
 	return updatedState, prevRoundState, diags
 }
 
@@ -1075,7 +1097,7 @@ func processImport(
 	return importState, importStateFull, diags
 }
 
-func processRefresh(
+func (p *planGlue) processRefresh(
 	ctx context.Context,
 	addr addrs.AbsResourceInstanceObject,
 	providerInst addrs.AbsProviderInstanceCorrect,
@@ -1084,6 +1106,13 @@ func processRefresh(
 	prevState *resources.ManagedResourceStateWithIdentity,
 	prevStateFull *states.ResourceInstanceObjectFullSrc,
 ) (*resources.ManagedResourceStateWithIdentity, *states.ResourceInstanceObjectFullSrc, tfdiags.Diagnostics) {
+	p.planCtx.refreshCacheMu.Lock()
+	cached, ok := p.planCtx.refreshCache.GetOk(addr)
+	p.planCtx.refreshCacheMu.Unlock()
+	if ok {
+		return cached.value, cached.state, nil
+	}
+
 	var diags tfdiags.Diagnostics
 
 	if prevStateFull != nil {
@@ -1120,6 +1149,10 @@ func processRefresh(
 	}
 
 	diags = diags.Append(encodeManagedResourceStateWithIdentity(ctx, addr, resourceType, prevState, prevStateFull, "resource refresh"))
+
+	p.planCtx.refreshCacheMu.Lock()
+	p.planCtx.refreshCache.Put(addr, managedProcessResult{prevState, prevStateFull})
+	p.planCtx.refreshCacheMu.Unlock()
 
 	return prevState, prevStateFull, diags
 }

@@ -270,10 +270,12 @@ func maybeWriteGeneratedConfig(plan *plans.Plan, out string) (wroteConfig bool, 
 			}
 
 			var moreDiags tfdiags.Diagnostics
-			writer, wroteConfig, moreDiags = change.MaybeWriteConfig(writer, out)
+			var wroteConfigFix bool
+			writer, wroteConfigFix, moreDiags = change.MaybeWriteConfig(writer, out)
 			if moreDiags.HasErrors() {
 				return false, diags.Append(moreDiags)
 			}
+			wroteConfig = wroteConfig || wroteConfigFix
 		}
 	}
 

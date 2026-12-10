@@ -6863,9 +6863,8 @@ import {
 			},
 		},
 		{
-			Description:      "for_each expression is null",
-			expectedError:    `Invalid for_each argument: The given "for_each" argument value is unsuitable: the given "for_each" argument value is null.`,
-			expectedNewError: `Invalid for_each argument: The for_each value must not be null.`,
+			Description:   "for_each expression is null",
+			expectedError: `Invalid for_each argument: The given "for_each" argument value is unsuitable: the given "for_each" argument value is null.`,
 			inlineConfiguration: map[string]string{
 				"main.tf": `
 variable "map" {
@@ -6986,9 +6985,8 @@ import {
 			},
 		},
 		{
-			Description:      "for_each key is sensitive",
-			expectedError:    "Invalid for_each argument: Sensitive values, or values derived from sensitive values, cannot be used as for_each arguments. If used, the sensitive value could be exposed as a resource instance key.",
-			expectedNewError: `Import block 'to' address contains an invalid key: Import block contained a resource address using an index which is sensitive. Please ensure indexes used in the resource address of an import target are not sensitive`,
+			Description:   "for_each key is sensitive",
+			expectedError: "Invalid for_each argument: Sensitive values, or values derived from sensitive values, cannot be used as for_each arguments. If used, the sensitive value could be exposed as a resource instance key.",
 			inlineConfiguration: map[string]string{
 				"main.tf": `
 locals {
@@ -7011,9 +7009,8 @@ import {
 			},
 		},
 		{
-			Description:      "for_each expression is sensitive",
-			expectedError:    "Invalid for_each argument: Sensitive values, or values derived from sensitive values, cannot be used as for_each arguments. If used, the sensitive value could be exposed as a resource instance key.",
-			expectedNewError: `Import block 'to' address contains an invalid key: Import block contained a resource address using an index which is sensitive. Please ensure indexes used in the resource address of an import target are not sensitive`,
+			Description:   "for_each expression is sensitive",
+			expectedError: "Invalid for_each argument: Sensitive values, or values derived from sensitive values, cannot be used as for_each arguments. If used, the sensitive value could be exposed as a resource instance key.",
 			inlineConfiguration: map[string]string{
 				"main.tf": `
 resource "test_object" "reference" {

@@ -8,6 +8,7 @@ package states
 import (
 	"iter"
 	"slices"
+	"sort"
 
 	"github.com/zclconf/go-cty/cty"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
@@ -220,6 +221,14 @@ func (s *SyncState) SetResourceInstanceObjectFull(addr addrs.AbsResourceInstance
 	// Currently this is a wrapper around various other methods as we
 	// shim the new-style representation to fit the traditional representation.
 	ms := s.state.EnsureModule(addr.InstanceAddr.Module)
+
+	// Dependencies are collected and merged in an unordered format (using map
+	// keys as a set), then later changed to a slice (in random ordering) to be
+	// stored in state as an array. To avoid pointless thrashing of state in
+	// refresh-only runs, we can either override comparison of dependency lists
+	// (more desirable, but tricky for Reasons) or just sort when encoding.
+	sort.Slice(obj.ConfigDependencies, func(i, j int) bool { return obj.ConfigDependencies[i].String() < obj.ConfigDependencies[j].String() })
+	sort.Slice(obj.Dependencies, func(i, j int) bool { return obj.Dependencies[i].String() < obj.Dependencies[j].String() })
 
 	providerConfigAddr, providerInstanceKey := lossyProviderConfigAddrFromProviderInstanceAddr(obj.ProviderInstanceAddr)
 	smallerObj := &ResourceInstanceObjectSrc{

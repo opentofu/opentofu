@@ -211,13 +211,25 @@ func compileInstanceSelectorEnabled(_ context.Context, addr fmt.Stringer, enable
 				})
 			}
 
+			if enabledVal.IsNull() {
+				diags = diags.Append(&hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  "Invalid enabled argument",
+					Detail:   `The given "enabled" argument value is unsuitable: the given value is null.`,
+					Subject:  configgraph.MaybeHCLSourceRange(enabledValuer.ValueSourceRange()),
+					//Expression:  expr,
+					//EvalContext: hclCtx,
+				})
+			}
+
+			if diags.HasErrors() {
+				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(enabledMarks), diags
+			}
+
 			enabledVal, err := convert.Convert(enabledVal, cty.Bool)
 			if err == nil && !enabledVal.IsKnown() {
 				// we will still report what marks we found on the unknown value
 				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(enabledMarks), diags
-			}
-			if err == nil && enabledVal.IsNull() {
-				err = errors.New("must not be null")
 			}
 			if err == nil {
 				err = gocty.FromCtyValue(enabledVal, &enabled)
@@ -266,11 +278,34 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 				maps.Copy(rawMarks, depMarks)
 			}
 
+			if rawMarks.Has(marks.Sensitive) {
+				diags = diags.Append(&hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  errSummary,
+					Detail:   "Sensitive values, or values derived from sensitive values, cannot be used as for_each arguments. If used, the sensitive value could be exposed as a resource instance key.",
+					//Subject:     expr.Range().Ptr(),
+					//Expression:  expr,
+					//EvalContext: hclCtx,
+					Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
+				})
+			}
+			if rawMarks.Has(marks.Ephemeral) {
+				diags = diags.Append(&hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  errSummary,
+					Detail:   "Ephemeral values, or values derived from ephemeral values, cannot be used as for_each arguments. If used, the ephemeral value could be exposed as a resource instance key.",
+					//Subject:     expr.Range().Ptr(),
+					//Expression:  expr,
+					//EvalContext: hclCtx,
+					Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
+				})
+			}
+
 			if rawVal.IsNull() {
 				diags = diags.Append(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  errSummary,
-					Detail:   "The for_each value must not be null.",
+					Detail:   `The given "for_each" argument value is unsuitable: the given "for_each" argument value is null.`,
 					Subject:  forEachValuer.ValueSourceRange().ToHCL().Ptr(),
 					// TODO: Need some way to get the expression and evalcontext
 					// that were used in forEachValuer.Value above so that
@@ -307,7 +342,7 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 					diags = diags.Append(&hcl.Diagnostic{
 						Severity: hcl.DiagError,
 						Summary:  errSummary,
-						Detail:   "When using a set with for_each, the element type must be string because the element values will be used as instance keys. To work with collections of values of other types, use a map instead.",
+						Detail:   fmt.Sprintf(`The given "for_each" argument value is unsuitable: "for_each" supports sets of strings, but you have provided a set containing type %s.`, typ.ElementType().FriendlyName()),
 						Subject:  forEachValuer.ValueSourceRange().ToHCL().Ptr(),
 					})
 					return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
@@ -324,7 +359,7 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 						diags = diags.Append(&hcl.Diagnostic{
 							Severity: hcl.DiagError,
 							Summary:  errSummary,
-							Detail:   "When using a set with for_each, a null element is not allowed because the element values will be used as instance keys.",
+							Detail:   `The given "for_each" argument value is unsuitable: "for_each" sets must not contain null values.`,
 							Subject:  forEachValuer.ValueSourceRange().ToHCL().Ptr(),
 						})
 						return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
@@ -362,10 +397,14 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 				// it'll become something valid in a later phase.
 				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
 			} else {
+				allowedTypesMessage := "map, or set of strings"
+				if allowTuple {
+					allowedTypesMessage = "map, set of strings, or a tuple"
+				}
 				diags = diags.Append(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  errSummary,
-					Detail:   "The for_each value must be either a mapping or a set of strings.",
+					Detail:   fmt.Sprintf(`The given "for_each" argument value is unsuitable: the "for_each" argument must be a %s, and you have provided a value of type %s.`, allowedTypesMessage, typ.FriendlyName()),
 					Subject:  forEachValuer.ValueSourceRange().ToHCL().Ptr(),
 				})
 				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
