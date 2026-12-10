@@ -947,6 +947,9 @@ func (runner *TestFileRunner) Cleanup(ctx context.Context, file *moduletest.File
 			var diags tfdiags.Diagnostics
 			diags = diags.Append(tfdiags.Sourceless(tfdiags.Error, "Inconsistent state", fmt.Sprintf("Found inconsistent state while cleaning up %s. This is a bug in OpenTofu - please report it", file.Name)))
 			runner.Suite.View.DestroySummary(diags, nil, file, state.State)
+			if diags.HasErrors() {
+				file.Status = file.Status.Merge(moduletest.Error)
+			}
 			continue
 		}
 
@@ -982,6 +985,7 @@ func (runner *TestFileRunner) Cleanup(ctx context.Context, file *moduletest.File
 
 		evalCtx, evalDiags := buildEvalContextForProviderConfigTransform(runner.States, state.Run, file, runConfig, runner.Suite.GlobalVariables)
 		if evalDiags.HasErrors() {
+			file.Status = file.Status.Merge(moduletest.Error)
 			return
 		}
 
@@ -995,6 +999,10 @@ func (runner *TestFileRunner) Cleanup(ctx context.Context, file *moduletest.File
 			diags = diags.Append(destroyDiags)
 		}
 		runner.Suite.View.DestroySummary(diags, state.Run, file, updated)
+
+		if diags.HasErrors() {
+			file.Status = file.Status.Merge(moduletest.Error)
+		}
 
 		if updated.HasManagedResourceInstanceObjects() {
 			views.SaveErroredTestStateFile(updated, state.Run, file, runner.Suite.View)

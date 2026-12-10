@@ -1438,7 +1438,7 @@ func TestTest_MockProviderValidation(t *testing.T) {
 		"test": {"1.0.0"},
 	})
 	defer closePS()
-
+	provider.Provider.ConfigureProviderCalled = true
 	provider.Provider.GetProviderSchemaResponse = &providers.GetProviderSchemaResponse{
 		Provider: providers.Schema{
 			Block: &configschema.Block{
@@ -1846,8 +1846,8 @@ run "fail_on_destroy" {
 
 	code := RunCommander(t, TestCommander(), meta, nil)
 	output := done(t)
-	if code != 0 {
-		t.Errorf("expected success exit code even though destroy failed, got %d; output:\n%s", code, output.Stdout())
+	if code == 0 {
+		t.Errorf("expected non-zero exit code when destroy failed, got 0; output:\n%s", output.Stdout())
 	}
 	tfstateFName := "errored_test.tfstate"
 	if !strings.Contains(output.Stderr(), tfstateFName) {
@@ -1869,4 +1869,47 @@ func mustAbsResourceAddr(s string) addrs.AbsResource {
 		panic(diags.Err())
 	}
 	return addr
+}
+
+func TestTest_DestroyFailureExitsNonZero(t *testing.T) {
+	td := t.TempDir()
+	t.Chdir(td)
+
+	if err := os.WriteFile("main.tf", []byte(`
+resource "terraform_data" "example" {
+  provisioner "local-exec" {
+    when    = destroy
+    command = "exit 1"
+  }
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("main.tftest.hcl", []byte(`
+run "fail_on_destroy" {
+  command = apply
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	view, done := testView(t)
+	meta := Meta{
+		WorkingDir: workdir.NewDir("."),
+		View:       view,
+	}
+
+	if initCode := RunCommander(t, InitCommander(), meta, nil); initCode != 0 {
+		initOut := done(t)
+		t.Fatalf("init failed with exit code %d; errors:\n%s", initCode, initOut.Stderr())
+	}
+
+	code := RunCommander(t, TestCommander(), meta, nil)
+	output := done(t)
+	if code == 0 {
+		t.Fatalf("expected non-zero exit code when destroy fails, got 0; output:\n%s", output.Stdout())
+	}
+	if !strings.Contains(output.Stdout(), "Failure!") {
+		t.Fatalf("expected output to contain \"Failure!\", got:\n%s", output.Stdout())
+	}
 }
