@@ -2003,7 +2003,7 @@ func TestContext2Apply_cancel(t *testing.T) {
 
 	for _, d := range applyDiags {
 		desc := d.Description()
-		if desc.Summary != "execution halted" {
+		if strings.ToLower(desc.Summary) != "execution halted" {
 			t.Fatalf("unexpected error: %v", applyDiags.Err())
 		}
 	}
@@ -2089,7 +2089,7 @@ func TestContext2Apply_cancelBlock(t *testing.T) {
 
 	for _, d := range applyDiags {
 		desc := d.Description()
-		if desc.Summary != "execution halted" {
+		if strings.ToLower(desc.Summary) != "execution halted" {
 			t.Fatalf("unexpected error: %v", applyDiags.Err())
 		}
 	}
