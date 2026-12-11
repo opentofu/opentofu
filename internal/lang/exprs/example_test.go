@@ -76,7 +76,7 @@ func Example_simple() {
 		panic(spew.Sdump(diags.ForRPC()))
 	}
 
-	fmt.Println(ctydebug.ValueString(barV))
+	fmt.Println(ctydebug.ValueString(barV.Value))
 
 	// Output:
 	// cty.ObjectVal(map[string]cty.Value{
@@ -243,7 +243,7 @@ func (t *testInputVariable) StaticCheckTraversal(traversal hcl.Traversal) tfdiag
 }
 
 // Value implements exprs.Valuer.
-func (t *testInputVariable) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (t *testInputVariable) Value(ctx context.Context) (exprs.ValueWithEvalSource, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 
 	// In a real implementation this type would probably not have the value
@@ -260,7 +260,7 @@ func (t *testInputVariable) Value(ctx context.Context) (cty.Value, tfdiags.Diagn
 		})
 		v = cty.UnknownVal(t.TypeConstraint())
 	}
-	return v, diags
+	return exprs.ValueWithSourceRange(v, t.valRange), diags
 }
 
 // ValueSourceRange implements exprs.Valuer.
@@ -379,7 +379,7 @@ func (t *testResource) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Dia
 }
 
 // Value implements exprs.Valuer.
-func (t *testResource) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (t *testResource) Value(ctx context.Context) (exprs.ValueWithEvalSource, tfdiags.Diagnostics) {
 	return t.config.Value(ctx)
 }
 
