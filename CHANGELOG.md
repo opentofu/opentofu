@@ -4,6 +4,7 @@ The v1.13.x release series is supported until **August 1 2027**.
 
 SECURITY ADVISORIES:
 - Resolved CVE-2026-88922 and CVE-2026-19585 ([#4920](https://github.com/opentofu/opentofu/issues/4920))
+- Resolved CVE-2026-97053 ([#4958](https://github.com/opentofu/opentofu/issues/4958))
 
 ## 1.13.11
 
