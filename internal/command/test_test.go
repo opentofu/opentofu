@@ -2121,6 +2121,9 @@ func TestTest_JUnitXMLStdout(t *testing.T) {
 					testingOverrides: metaOverridesForProvider(provider.Provider),
 					View:             view,
 				}
+				stdout := os.Stdout
+				defer func() { os.Stdout = stdout }()
+
 				os.Stdout = view.GetStreams().Stdout.File
 
 				code := RunCommander(t, TestCommander(), meta, []string{"-junit-xml", "-"})
