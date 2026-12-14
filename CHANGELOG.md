@@ -4,6 +4,7 @@ The v1.12.x release series is supported until **February 1 2027**.
 
 SECURITY ADVISORIES:
 - Resolved CVE-2026-88922 and CVE-2026-19585 ([#4920](https://github.com/opentofu/opentofu/issues/4920))
+- Resolved CVE-2026-97053 ([#4960](https://github.com/opentofu/opentofu/pull/4960))
 
 ## 1.12.13
 
