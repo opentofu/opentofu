@@ -522,12 +522,13 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 		proposedValUnmarked = cty.NullVal(ty)
 	}
 
+	diags = diags.Append(contextstop.CheckStop(ctx))
+	if diags.HasErrors() {
+		return nil, diags
+	}
+
 	var resp providers.PlanResourceChangeResponse
 	if !desiredValUnmarked.IsNull() || rt.providerCanPlanDestroy(ctx) {
-		diags = diags.Append(contextstop.CheckStop(ctx))
-		if diags.HasErrors() {
-			return nil, diags
-		}
 		resp = rt.client.PlanResourceChange(ctx, providers.PlanResourceChangeRequest{
 			TypeName:         rt.typeName,
 			PriorState:       currentValUnmarked,

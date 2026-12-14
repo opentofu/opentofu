@@ -2010,6 +2010,13 @@ func TestContext2Apply_cancel(t *testing.T) {
 
 	actual := strings.TrimSpace(state.String())
 	expected := strings.TrimSpace(testTofuApplyCancelStr)
+
+	// If the new runtime is enabled, the halt is checked
+	// immediately after the provider run; tainting the resource
+	// which was halted during apply is in fact the appropriate response
+	if experimentalRuntimeEnabled() {
+		expected = strings.TrimSpace(testTofuApplyCancelNewRuntimeStr)
+	}
 	if actual != expected {
 		t.Fatalf("wrong result\n\ngot:\n%s\n\nwant:\n%s", actual, expected)
 	}
@@ -2094,13 +2101,26 @@ func TestContext2Apply_cancelBlock(t *testing.T) {
 		}
 	}
 
-	checkStateString(t, state, `
+	// If the new runtime is enabled, the halt is checked
+	// immediately after the provider run; tainting the resource
+	// which was halted during apply is in fact the appropriate response
+	if experimentalRuntimeEnabled() {
+		checkStateString(t, state, `
+aws_instance.foo: (tainted)
+  ID = foo
+  provider = provider["registry.opentofu.org/hashicorp/aws"]
+  num = 2
+  type = aws_instance
+		`)
+	} else {
+		checkStateString(t, state, `
 aws_instance.foo:
   ID = foo
   provider = provider["registry.opentofu.org/hashicorp/aws"]
   num = 2
   type = aws_instance
-	`)
+		`)
+	}
 }
 
 func TestContext2Apply_cancelProvisioner(t *testing.T) {

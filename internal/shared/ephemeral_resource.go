@@ -202,6 +202,10 @@ func OpenEphemeralResourceInstance(
 						cb(renewCtx, addr, diags)
 					}
 					diags = diags.Append(contextstop.CheckStop(renewCtx))
+					if diags.HasErrors() {
+						log.Printf("[ERROR] EphemeralResourceInstanceRenew: Diagnostics contain error while renewing ephemeral %s", diags)
+						return
+					}
 				case <-time.After(time.Second):
 					diags = diags.Append(contextstop.CheckStop(ctx))
 					if diags.HasErrors() {
