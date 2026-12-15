@@ -33,10 +33,7 @@ import (
 type resourceInstanceObject struct {
 	// Addr is the unique address of this object.
 	//
-	// If an object's address is expected to change during the apply phase,
-	// such as if it's subject to "moved" blocks, then this returns the expected
-	// final address after the changes have been made. The address from the
-	// prior state is recorded in the PlannedChange object.
+	// This address reflects any applicable moves in the configuration.
 	//
 	// If the planned change has action [plans.CreateThenDelete] then the
 	// "old" object will be turned into a deposed object for the part of the
@@ -46,8 +43,9 @@ type resourceInstanceObject struct {
 	// [resourceInstanceObject].
 	Addr addrs.AbsResourceInstanceObject
 
+	// UnmovedStateAddress is the resource address prior to resolving
+	// moves in the input state.
 	UnmovedStateAddr addrs.AbsResourceInstanceObject
-	MovedStateAddr   addrs.AbsResourceInstanceObject
 
 	// UpgradedState is the previous state value after processing
 	// Upgrades and Moves.

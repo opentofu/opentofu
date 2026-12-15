@@ -50,7 +50,6 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 
 	ret = &resourceInstanceObject{
 		Addr:               inst.Addr.CurrentObject(),
-		MovedStateAddr:     inst.Addr.CurrentObject(),
 		ConfigDependencies: addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 		Provider:           meta.Provider,
 
@@ -138,7 +137,7 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 
 			ret.PlannedChange = &plans.ResourceInstanceChange{
 				Addr:        ret.Addr.InstanceAddr,
-				PrevRunAddr: ret.MovedStateAddr.InstanceAddr,
+				PrevRunAddr: ret.UnmovedStateAddr.InstanceAddr,
 				ProviderAddr: addrs.AbsProviderConfig{
 					// FIXME: This is a lossy shim to the old-style provider instance
 					// address representation, since our old models aren't yet updated
@@ -371,7 +370,6 @@ func (p *planGlue) planOrphanDataResourceInstance(ctx context.Context, addr addr
 
 	ret := &resourceInstanceObject{
 		Addr:               addr.CurrentObject(),
-		MovedStateAddr:     addr.CurrentObject(),
 		ConfigDependencies: addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 		Provider:           state.ProviderInstanceAddr.Config.Config.Provider,
 		PlaceholderValue:   cty.NullVal(cty.DynamicPseudoType),

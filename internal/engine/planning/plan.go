@@ -95,15 +95,18 @@ func finalizePlan(ctx context.Context, intermediate *planContextResult, provider
 
 	refreshedStateSync.DiscardCheckResults()
 
+	// We made an intentional architecural decision that the plan phase is completely
+	// responsible for updates to the prior state. This allows the apply phase to
+	// only be concerned about changes between prior state and new state.
 	for _, obj := range intermediate.ResourceInstanceObjects.All() {
 		// Handle remove from old address
-		if !obj.MovedStateAddr.Equal(obj.UnmovedStateAddr) {
+		if !obj.Addr.Equal(obj.UnmovedStateAddr) {
 			upgradedStateSync.RemoveResourceInstanceObjectFull(obj.UnmovedStateAddr, obj.ProviderInst)
 			refreshedStateSync.RemoveResourceInstanceObjectFull(obj.UnmovedStateAddr, obj.ProviderInst)
 		}
 
 		if obj.UpgradedState != nil {
-			upgradedStateSync.SetResourceInstanceObjectFull(obj.MovedStateAddr, obj.UpgradedState)
+			upgradedStateSync.SetResourceInstanceObjectFull(obj.Addr, obj.UpgradedState)
 		}
 		if obj.RefreshedState != nil {
 			// There are some weird quirks in the old runtime that we are replicating here
@@ -129,10 +132,10 @@ func finalizePlan(ctx context.Context, intermediate *planContextResult, provider
 			obj.RefreshedState.Dependencies = slices.Collect(dependencies.All())
 			obj.RefreshedState.ConfigDependencies = slices.Collect(configDependencies.All())
 
-			refreshedStateSync.SetResourceInstanceObjectFull(obj.MovedStateAddr, obj.RefreshedState)
+			refreshedStateSync.SetResourceInstanceObjectFull(obj.Addr, obj.RefreshedState)
 			// Handle potential old moved addr
 		} else {
-			refreshedStateSync.RemoveResourceInstanceObjectFull(obj.MovedStateAddr, obj.ProviderInst)
+			refreshedStateSync.RemoveResourceInstanceObjectFull(obj.Addr, obj.ProviderInst)
 		}
 	}
 
