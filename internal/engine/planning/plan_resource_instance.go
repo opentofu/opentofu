@@ -54,8 +54,8 @@ type resourceInstanceObject struct {
 	UpgradedValue    cty.Value
 	UpgradedIdentity cty.Value
 
-	// UpgradedState is the upgraded state value after processing
-	// Refreshes. Will be nil if the object no-longer exists.
+	// RefreshedState is the refrehsed state value after processing
+	// Refreshes. Will be nil if the object is no longer desired.
 	RefreshedState    *states.ResourceInstanceObjectFullSrc
 	RefreshedValue    cty.Value
 	RefreshedIdentity cty.Value
