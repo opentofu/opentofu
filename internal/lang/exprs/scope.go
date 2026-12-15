@@ -92,3 +92,26 @@ func (s flatValueScope) ResolveFunc(ctx context.Context, call *hcl.StaticCall) (
 	diags = diags.Append(fmt.Errorf("no function named %s", call.Name))
 	return function.Function{}, diags
 }
+
+func TypeKeywordScope() Scope {
+	return &typeKeywordScope{}
+}
+
+type typeKeywordScope struct{}
+
+// ResolveAttr implements [Scope].
+func (s typeKeywordScope) ResolveAttr(ref hcl.TraverseAttr) (Attribute, tfdiags.Diagnostics) {
+	return nil, nil
+}
+
+// ResolveFunc implements [Scope].
+func (s typeKeywordScope) ResolveFunc(ctx context.Context, call *hcl.StaticCall) (function.Function, tfdiags.Diagnostics) {
+	var diags tfdiags.Diagnostics
+	diags = diags.Append(fmt.Errorf("no function named %s", call.Name))
+	return function.Function{}, diags
+}
+
+// HandleInvalidStep implements [Scope].
+func (s typeKeywordScope) HandleInvalidStep(rng tfdiags.SourceRange) tfdiags.Diagnostics {
+	return nil
+}
