@@ -171,6 +171,10 @@ func (m *moduleInstanceScope) ResolveAttr(ref hcl.TraverseAttr) (exprs.Attribute
 			startRng: ref.SrcRange,
 		}), diags
 	default:
+		if addrs.IsTypeKeyword(ref.Name) {
+			// Type keywords are built into HCL and not handled by us
+			return exprs.NestedSymbolTable(exprs.TypeKeywordScope()), diags
+		}
 		// We treat all unrecognized prefixes as a shorthand for "resource."
 		// where the first segment is the resource type name.
 		return exprs.NestedSymbolTable(&moduleInstanceResourceSymbolTable{
@@ -379,7 +383,7 @@ func (m *moduleInstanceResourceSymbolTable) HandleInvalidStep(rng tfdiags.Source
 			Detail:   fmt.Sprintf("An attribute access is required here, naming the type of %sresource to refer to.", adjective),
 			Subject:  rng.ToHCL().Ptr(),
 		})
-	} else if !addrs.IsTypeKeyword(m.typeName) {
+	} else {
 		// We're at the second step and expecting a resource name.
 		diags = diags.Append(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
