@@ -574,7 +574,7 @@ func compactValueStr(val cty.Value) string {
 		return "(ephemeral value)"
 	}
 
-	// val could have deprecated marks as well, so we want to
+	// val could have other non-display marks as well, so we want to
 	// unmark it first to eliminate the risk of panics.
 	val, _ = val.Unmark()
 
