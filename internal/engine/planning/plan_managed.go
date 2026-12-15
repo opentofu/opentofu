@@ -34,7 +34,6 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 	ret = &resourceInstanceObject{
 		Addr:               inst.Addr.CurrentObject(),
 		UnmovedStateAddr:   inst.Addr.CurrentObject(),
-		MovedStateAddr:     inst.Addr.CurrentObject(),
 		ConfigDependencies: addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 		StateDependencies:  addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 
@@ -702,7 +701,6 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	ret := &resourceInstanceObject{
 		Addr:              addr,
 		UnmovedStateAddr:  addr,
-		MovedStateAddr:    addr,
 		StateDependencies: addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 		Provider:          meta.Provider,
 
@@ -757,7 +755,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 
 		// Update the currentRunAddress to match the move
 		currentRunAddr = *movedToAddress
-		ret.MovedStateAddr = currentRunAddr.Object(addr.DeposedKey)
+		ret.Addr = currentRunAddr.Object(addr.DeposedKey)
 
 		// Discover true configMeta based on state moves
 		movedObj := movedToAddress.Object(addr.DeposedKey)
