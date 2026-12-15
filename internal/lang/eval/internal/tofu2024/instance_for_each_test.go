@@ -167,7 +167,8 @@ func TestEvaluateForEachExpression_multi_errors(t *testing.T) {
 				if got, want := diags[idx].Description().Detail, test.Wanted[idx].DetailSubstring; !strings.Contains(got, want) {
 					t.Errorf("wrong diagnostic detail\ngot: %s\nwant substring: %s", got, want)
 				}
-				/*if fromExpr := diags[idx].FromExpr(); fromExpr != nil {
+				/* TODO re-enable this once we can annotate diags with expr info
+				if fromExpr := diags[idx].FromExpr(); fromExpr != nil {
 					if fromExpr.Expression == nil {
 						t.Errorf("diagnostic does not refer to an expression")
 					}
@@ -368,7 +369,8 @@ func assertDiagnosticMatch(t *testing.T, phase string, gotDiag tfdiags.Diagnosti
 		t.Errorf("wrong result from tfdiags.DiagnosticCausedByConfidentialValues on %s phase\ngot:  %#v\nwant: %#v", phase, got, want)
 	}
 
-	/*if fromExpr := gotDiag.FromExpr(); fromExpr != nil {
+	/* TODO re-enable this once we can annotate diags with expr info
+	if fromExpr := gotDiag.FromExpr(); fromExpr != nil {
 		if fromExpr.Expression == nil {
 			t.Errorf("diagnostic does not refer to an expression")
 		}
