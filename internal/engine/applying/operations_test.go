@@ -64,9 +64,7 @@ func operationsForTesting(
 		plugins = emptyPlugins{}
 	}
 	if configOracle == nil {
-		configOracle = emptyConfigOracle{
-			plugins: plugins,
-		}
+		configOracle = emptyConfigOracle{}
 	}
 	return &execOperations{
 		priorState:   priorState.SyncWrapper(),
@@ -90,13 +88,13 @@ func (e emptyConfigOracle) DesiredResourceInstance(ctx context.Context, addr add
 	return nil, nil
 }
 
-// ProviderInstance implements [configOracle].
-func (e emptyConfigOracle) ProviderInstance(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (providers.Interface, tfdiags.Diagnostics) {
+// ProviderInstanceConfig implements [configOracle].
+func (e emptyConfigOracle) ProviderInstanceConfig(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (cty.Value, tfdiags.Diagnostics) {
 	// This is a "best effort" implementation which is designed only for
 	// simple stub plugins which don't require any configuration. Tests which
 	// involve more complicated plugins would need to provide a different
 	// implementation of [configOracle].
-	return e.plugins.NewConfiguredProvider(ctx, addr.Config.Config.Provider, cty.EmptyObjectVal)
+	return cty.EmptyObjectVal, nil
 }
 
 // RootOutputs implements [configOracle].
@@ -104,8 +102,8 @@ func (e emptyConfigOracle) RootOutputs(ctx context.Context) eval.RootModuleOutpu
 	return nil
 }
 
-// Close implements [configOracle].
-func (e emptyConfigOracle) Close(ctx context.Context) tfdiags.Diagnostics {
+// CheckAll implements [configOracle].
+func (e emptyConfigOracle) CheckAll(ctx context.Context) tfdiags.Diagnostics {
 	return nil
 }
 
@@ -117,7 +115,6 @@ type testResourceConfig struct {
 
 type resourceConfigOracle struct {
 	fakeConfigs addrs.Map[addrs.AbsResourceInstanceObject, *testResourceConfig]
-	plugins     plugins.Plugins
 }
 
 // resourceConfigsForTesting returns a fake [configOracle] that answers
@@ -127,14 +124,13 @@ type resourceConfigOracle struct {
 //
 // if "plugins" is nil then requests for provider instances will fail with
 // an error.
-func resourceConfigsForTesting(t *testing.T, configs []*testResourceConfig, plugins plugins.Plugins) configOracle {
+func resourceConfigsForTesting(t *testing.T, configs []*testResourceConfig) configOracle {
 	fakeConfigs := addrs.MakeMap[addrs.AbsResourceInstanceObject, *testResourceConfig]()
 	for _, fakeConfig := range configs {
 		fakeConfigs.Put(fakeConfig.Addr, fakeConfig)
 	}
 	return &resourceConfigOracle{
 		fakeConfigs: fakeConfigs,
-		plugins:     plugins,
 	}
 }
 
@@ -158,12 +154,12 @@ func (r *resourceConfigOracle) ResourceInstanceObjectMeta(ctx context.Context, a
 }
 
 // ProviderInstance implements [configOracle].
-func (r *resourceConfigOracle) ProviderInstance(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (providers.Interface, tfdiags.Diagnostics) {
+func (r *resourceConfigOracle) ProviderInstanceConfig(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (cty.Value, tfdiags.Diagnostics) {
 	// This is a "best effort" implementation which is designed only for
 	// simple stub plugins which don't require any configuration. Tests which
 	// involve more complicated plugins would need to provide a different
 	// implementation of [configOracle].
-	return r.plugins.NewConfiguredProvider(ctx, addr.Config.Config.Provider, cty.EmptyObjectVal)
+	return cty.EmptyObjectVal, nil
 }
 
 // RootOutputs implements [configOracle].
@@ -171,8 +167,8 @@ func (r *resourceConfigOracle) RootOutputs(ctx context.Context) eval.RootModuleO
 	return nil
 }
 
-// Close implements [configOracle].
-func (r *resourceConfigOracle) Close(ctx context.Context) tfdiags.Diagnostics {
+// CheckAll implements [configOracle].
+func (r *resourceConfigOracle) CheckAll(ctx context.Context) tfdiags.Diagnostics {
 	return nil
 }
 

@@ -23,7 +23,6 @@ import (
 	"github.com/opentofu/opentofu/internal/logging"
 	"github.com/opentofu/opentofu/internal/plans"
 	"github.com/opentofu/opentofu/internal/resources"
-	"github.com/opentofu/opentofu/internal/shared"
 	"github.com/opentofu/opentofu/internal/states"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 	"github.com/zclconf/go-cty/cty"
@@ -61,10 +60,6 @@ func PlanChanges(ctx context.Context, opts *PlanOpts, prevRoundState *states.Sta
 	if opts == nil {
 		panic("PlanChanges with nil PlanOpts") // caller must always provide valid PlanOpts
 	}
-
-	// We'll make the "shared" tracer also available to everything we call.
-	tracer := contextTracer(ctx)
-	ctx = shared.ContextWithTracer(ctx, &tracer.Tracer)
 
 	// If the grapheval package detects a self-dependency problem during
 	// evaluation then it'll use this tracker to find human-friendly names

@@ -17,9 +17,11 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/function"
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/engine/internal/exec"
+	"github.com/opentofu/opentofu/internal/engine/plugins"
 	"github.com/opentofu/opentofu/internal/lang/eval"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
@@ -37,8 +39,10 @@ import (
 // The methods of this type can all be called concurrently with themselves and
 // each other, so they must use appropriate synchronization to avoid races.
 type planGlue struct {
-	planCtx  *planContext
-	oracle   *eval.PlanningOracle
+	planCtx   *planContext
+	oracle    *eval.PlanningOracle
+	providers *plugins.ManagedProviders
+
 	targets  addrs.Set[addrs.Targetable]
 	excludes addrs.Set[addrs.Targetable]
 
@@ -111,7 +115,7 @@ func (p *planGlue) CheckTargets(ctx context.Context) tfdiags.Diagnostics {
 	return nil
 }
 
-// PlanDesiredResourceInstance implements eval.PlanGlue.
+// PlanDesiredResourceInstance implements [eval.PlanGlue].
 //
 // This is called each time the evaluation system discovers a new resource
 // instance in the configuration, and there are likely to be multiple calls
@@ -134,8 +138,7 @@ func (p *planGlue) PlanDesiredResourceInstance(ctx context.Context, inst *eval.D
 	case addrs.DataResourceMode:
 		obj, diags = p.planDesiredDataResourceInstance(ctx, inst)
 	case addrs.EphemeralResourceMode:
-		// Ephemerals are not part of the resource graph
-		panic("unreachable")
+		obj, diags = p.planDesiredEphemeralResourceInstance(ctx, inst)
 	default:
 		// We should not get here because the cases above should always be
 		// exhaustive for all of the valid resource modes.
@@ -147,6 +150,11 @@ func (p *planGlue) PlanDesiredResourceInstance(ctx context.Context, inst *eval.D
 		p.planCtx.resourceInstObjs.Put(obj)
 	}
 	return rv, diags
+}
+
+// ProviderFunction implements [eval.PlanGlue].
+func (p *planGlue) ConfiguredFunction(ctx context.Context, pf addrs.ProviderFunction, providerInst addrs.AbsProviderInstanceCorrect, rng hcl.Range) (function.Function, tfdiags.Diagnostics) {
+	return p.providers.ConfiguredFunction(ctx, providerInst, pf, rng)
 }
 
 func (p *planGlue) Finalize(ctx context.Context, forceDelete bool) (*planContextResult, tfdiags.Diagnostics) {
@@ -196,7 +204,7 @@ func (p *planGlue) Finalize(ctx context.Context, forceDelete bool) (*planContext
 
 	diags = diags.Append(p.validateForceReplace())
 
-	diags = diags.Append(p.oracle.Close(ctx))
+	diags = diags.Append(p.providers.Close(ctx))
 
 	intermediate, moreDiags := p.planCtx.Close(ctx)
 	diags = diags.Append(moreDiags)
@@ -286,7 +294,7 @@ func (p *planGlue) planDeposedResourceInstanceObject(ctx context.Context, addr a
 // that the corresponding resource cannot be planned because its associated
 // provider has an invalid configuration.
 func (p *planGlue) providerClient(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (providers.Configured, tfdiags.Diagnostics) {
-	return p.oracle.ProviderInstance(ctx, addr)
+	return p.providers.ProviderInstance(ctx, addr)
 }
 
 func (p *planGlue) desiredResourceInstanceMustBeDeferred(inst *eval.DesiredResourceInstance, meta *exec.ResourceInstanceObjectMeta) bool {

@@ -11,7 +11,7 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
-	"github.com/opentofu/opentofu/internal/shared"
+	"github.com/opentofu/opentofu/internal/engine/plugins"
 	"github.com/opentofu/opentofu/internal/states"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
@@ -76,10 +76,9 @@ type Tracer struct {
 	StartDataResourceInstanceRead func(ctx context.Context, addr addrs.AbsResourceInstance) context.Context
 	EndDataResourceInstanceRead   func(ctx context.Context, addr addrs.AbsResourceInstance, resultVal cty.Value, diags tfdiags.Diagnostics)
 
-	// We also embed [shared.Tracer] for some events that are common across
-	// plan and apply. [ApplyPlannedChanges] automatically ensures that this
-	// nested tracer reaches the shared codepaths that rely on it.
-	shared.Tracer
+	// We also embed [plugins.Tracer] for some events that are common across
+	// plan and apply.
+	plugins.Tracer
 
 	PersistState func(*states.SyncState) error
 }

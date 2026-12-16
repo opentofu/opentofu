@@ -3,7 +3,7 @@
 // Copyright (c) 2023 HashiCorp, Inc.
 // SPDX-License-Identifier: MPL-2.0
 
-package eval
+package plugins
 
 import (
 	"context"
@@ -13,31 +13,28 @@ import (
 	"sync"
 
 	"github.com/hashicorp/hcl/v2"
-	"github.com/zclconf/go-cty/cty"
-	"github.com/zclconf/go-cty/cty/function"
-
 	"github.com/opentofu/opentofu/internal/addrs"
-	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/resources"
-	"github.com/opentofu/opentofu/internal/shared"
 	"github.com/opentofu/opentofu/internal/tfdiags"
+	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/function"
 )
 
 type providerConfigSupplier func(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (cty.Value, tfdiags.Diagnostics)
 
-func newManagedProviders(unconfigured Providers, config providerConfigSupplier) *managedProviders {
-	return &managedProviders{
+func NewManagedProviders(unconfigured Providers, config providerConfigSupplier) *ManagedProviders {
+	return &ManagedProviders{
 		Providers: unconfigured,
 		config:    config,
 		active:    addrs.MakeMap[addrs.AbsProviderInstanceCorrect, *grapheval.Once[providers.Configured]](),
 	}
 }
 
-// managedProviders represents all of the active providers
+// ManagedProviders represents all of the active providers
 // within a given operation.
-type managedProviders struct {
+type ManagedProviders struct {
 	Providers
 
 	config providerConfigSupplier
@@ -60,7 +57,7 @@ type managedProviders struct {
 	closeStack   []func(context.Context) tfdiags.Diagnostics
 }
 
-func (p *managedProviders) ProviderInstance(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (providers.Interface, tfdiags.Diagnostics) {
+func (p *ManagedProviders) ProviderInstance(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (providers.Interface, tfdiags.Diagnostics) {
 	p.activeMu.Lock()
 	if !p.active.Has(addr) {
 		p.active.Put(addr, &grapheval.Once[providers.Configured]{})
@@ -82,7 +79,7 @@ func (p *managedProviders) ProviderInstance(ctx context.Context, addr addrs.AbsP
 		}
 
 		configVal, diags := p.config(ctx, addr)
-		if diags.HasErrors() || configVal == cty.NilVal {
+		if configVal == cty.NilVal || diags.HasErrors() {
 			return nil, diags
 		}
 
@@ -137,29 +134,13 @@ func (p *managedProviders) ProviderInstance(ctx context.Context, addr addrs.AbsP
 	}, nil, "Open %s", addr)
 }
 
-func (p *managedProviders) OpenEphemeralResourceInstance(ctx context.Context, addr addrs.AbsResourceInstance, cfgVal cty.Value, provider addrs.Provider, maybeProviderInstance exprs.FromValue[addrs.AbsProviderInstanceCorrect]) (cty.Value, tfdiags.Diagnostics) {
+func (p *ManagedProviders) OpenEphemeralResourceInstance(ctx context.Context, addr addrs.AbsResourceInstance, cfgVal cty.Value, providerInstAddr addrs.AbsProviderInstanceCorrect, tracer Tracer) (cty.Value, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 
 	// TODO the old engine also looks at depends_on
 	if !cfgVal.IsWhollyKnown() {
 		return cty.DynamicVal, diags
 	}
-
-	unmarkedProviderInstance, providerInstMarks := maybeProviderInstance.Unmark()
-	providerInstAddr, ok := unmarkedProviderInstance.ValueOk()
-	if !ok {
-		// If we don't even know which provider instance we're supposed to be
-		// talking to then we'll just return a placeholder value, because
-		// we don't have any way to generate a speculative plan.
-		// FIXME: We should record that this ephemeral resource instance has
-		// been "deferred" so that we know to also defer anything that refers
-		// to it, but that's tricky because we're implementing this inside
-		// the evaluator instead of in the planning engine and so there's
-		// not actually any concept of "deferred" out here.
-		return cty.DynamicVal, diags
-	}
-	// FIXME: What should we do with the provider instance marks, if any?
-	_ = providerInstMarks
 
 	providerClient, moreDiags := p.ProviderInstance(ctx, providerInstAddr)
 	if providerClient == nil {
@@ -175,15 +156,13 @@ func (p *managedProviders) OpenEphemeralResourceInstance(ctx context.Context, ad
 		return cty.DynamicVal, diags
 	}
 
-	rt := resources.NewEphemeralResourceType(provider, addr.Resource.Resource.Type, providerClient)
+	rt := resources.NewEphemeralResourceType(providerInstAddr.Config.Config.Provider, addr.Resource.Resource.Type, providerClient)
 
 	moreDiags = rt.ValidateConfig(ctx, cfgVal)
 	diags = diags.Append(moreDiags)
 	if diags.HasErrors() {
 		return cty.DynamicVal, diags
 	}
-
-	tracer := shared.ContextTracer(ctx)
 
 	resp, moreDiags := resources.Ephemeral(ctx, &resources.EphemeralResourceRequest{
 		Addr:        addr,
@@ -237,7 +216,7 @@ func (p *managedProviders) OpenEphemeralResourceInstance(ctx context.Context, ad
 }
 
 // ConfiguredFunction constructs a cty function given a provider and a function address.
-func (p *managedProviders) ConfiguredFunction(ctx context.Context, providerInstance addrs.AbsProviderInstanceCorrect, pf addrs.ProviderFunction, rng hcl.Range) (function.Function, tfdiags.Diagnostics) {
+func (p *ManagedProviders) ConfiguredFunction(ctx context.Context, providerInstance addrs.AbsProviderInstanceCorrect, pf addrs.ProviderFunction, rng hcl.Range) (function.Function, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 
 	providerClient, moreDiags := p.ProviderInstance(ctx, providerInstance)
@@ -249,7 +228,7 @@ func (p *managedProviders) ConfiguredFunction(ctx context.Context, providerInsta
 	return providers.BuildProviderFunction(ctx, providerClient, pf, false, rng)
 }
 
-func (p *managedProviders) Close(ctx context.Context) tfdiags.Diagnostics {
+func (p *ManagedProviders) Close(ctx context.Context) tfdiags.Diagnostics {
 	var diags tfdiags.Diagnostics
 
 	p.closeStackMu.Lock()

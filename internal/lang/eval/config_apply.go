@@ -18,7 +18,6 @@ import (
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/evalglue"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
-	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
 
@@ -43,7 +42,9 @@ type ApplyGlue interface {
 	//
 	// Diagnostics from apply-time actions must be reported through some other
 	// channel controlled by the apply engine itself.
-	ResourceInstanceFinalState(ctx context.Context, addr addrs.AbsResourceInstance) cty.Value
+	ResourceInstanceFinalState(ctx context.Context, addr addrs.AbsResourceInstance) (cty.Value, tfdiags.Diagnostics)
+
+	ConfiguredFunction(ctx context.Context, pf addrs.ProviderFunction, provider addrs.AbsProviderInstanceCorrect, rng hcl.Range) (function.Function, tfdiags.Diagnostics)
 }
 
 // ApplyOracle creates an [ApplyOracle] object that can be used to support an
@@ -72,6 +73,7 @@ func (c *ConfigInstance) ApplyOracle(ctx context.Context, glue ApplyGlue) (*Appl
 
 	evalGlue := &applyingEvalGlue{
 		applyEngineGlue: glue,
+		providers:       c.evalContext.Providers,
 	}
 	rootModuleInstance, moreDiags := c.newRootModuleInstance(ctx, evalGlue)
 	diags = diags.Append(moreDiags)
@@ -79,25 +81,8 @@ func (c *ConfigInstance) ApplyOracle(ctx context.Context, glue ApplyGlue) (*Appl
 		return nil, diags
 	}
 
-	managedProviders := newManagedProviders(c.evalContext.Providers, func(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (cty.Value, tfdiags.Diagnostics) {
-		inst := evalglue.ProviderInstance(ctx, rootModuleInstance, addr)
-		if inst == nil {
-			// We should not get here because the apply phase should only ask for
-			// provider instances that were present during the planning phase, and
-			// we should be using exactly the same configuration source code now.
-			return cty.DynamicVal, tfdiags.New(fmt.Errorf("missing configuration for %s", addr))
-		}
-		v, diags := inst.ConfigValue(ctx)
-		return configgraph.PrepareOutgoingValue(v), diags
-
-	})
-
-	// Inject configured providers
-	evalGlue.providers = managedProviders
-
 	return &ApplyOracle{
-		root:      rootModuleInstance,
-		providers: managedProviders,
+		root: rootModuleInstance,
 	}, diags
 }
 
@@ -106,32 +91,19 @@ func (c *ConfigInstance) ApplyOracle(ctx context.Context, glue ApplyGlue) (*Appl
 // and the specialized API implemented by the apply engine in particular.
 type applyingEvalGlue struct {
 	applyEngineGlue ApplyGlue
-	providers       *managedProviders
+	providers       Providers
 }
 
 // ResourceInstanceValue implements [evalglue.Glue].
 func (g *applyingEvalGlue) ResourceInstanceValue(ctx context.Context, ri *configgraph.ResourceInstance, cfgVal cty.Value, providerInst exprs.FromValue[*configgraph.ProviderInstance], _ addrs.Set[addrs.AbsResourceInstance]) (cty.Value, tfdiags.Diagnostics) {
-	if ri.Addr.Resource.Resource.Mode == addrs.EphemeralResourceMode {
-		if exprs.IsEvalError(cfgVal) {
-			// Early return due to error
-			return cty.DynamicVal, nil
-		}
-
-		providerInstAddr, _ := providerInst.Derive(func(pi *configgraph.ProviderInstance) (addrs.AbsProviderInstanceCorrect, error) {
-			return pi.Addr, nil
-		})
-
-		return g.providers.OpenEphemeralResourceInstance(ctx, ri.Addr, cfgVal, ri.Provider, providerInstAddr)
-	}
-
-	finalVal := g.applyEngineGlue.ResourceInstanceFinalState(ctx, ri.Addr)
+	finalVal, _ := g.applyEngineGlue.ResourceInstanceFinalState(ctx, ri.Addr)
 	return finalVal, nil
 }
 
 // ProviderFunction implements [evalglue.Glue]
 func (g *applyingEvalGlue) ProviderFunction(ctx context.Context, provider addrs.Provider, providerInst exprs.FromValue[*configgraph.ProviderInstance], pf addrs.ProviderFunction, rng hcl.Range) (function.Function, tfdiags.Diagnostics) {
 	if providerInst, ok := providerInst.ValueOk(); ok {
-		return g.providers.ConfiguredFunction(ctx, providerInst.Addr, pf, rng)
+		return g.applyEngineGlue.ConfiguredFunction(ctx, pf, providerInst.Addr, rng)
 	}
 
 	return g.providers.BuildFunction(ctx, provider, pf, false, rng)
@@ -156,8 +128,7 @@ func (g *applyingEvalGlue) ProviderFunction(ctx context.Context, provider addrs.
 // graph that ensures that the apply phase will request information from
 // the oracle only once it has already been made available by earlier work.
 type ApplyOracle struct {
-	root      evalglue.CompiledModuleInstance
-	providers *managedProviders
+	root evalglue.CompiledModuleInstance
 }
 
 // ResourceInstanceObjectMeta collects all of the metadata provided by modules
@@ -235,8 +206,16 @@ func (o *ApplyOracle) DesiredResourceInstance(ctx context.Context, addr addrs.Ab
 // to refer only to provider instances that are present ni the configuration.
 // If this _does_ return cty.NilVal then that suggests a bug in the planning
 // engine, causing it to create an incorrect execution graph.
-func (o *ApplyOracle) ProviderInstance(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (providers.Interface, tfdiags.Diagnostics) {
-	return o.providers.ProviderInstance(ctx, addr)
+func (o *ApplyOracle) ProviderInstanceConfig(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (cty.Value, tfdiags.Diagnostics) {
+	inst := evalglue.ProviderInstance(ctx, o.root, addr)
+	if inst == nil {
+		// We should not get here because the apply phase should only ask for
+		// provider instances that were present during the planning phase, and
+		// we should be using exactly the same configuration source code now.
+		return cty.DynamicVal, tfdiags.New(fmt.Errorf("missing configuration for %s", addr))
+	}
+	v, diags := inst.ConfigValue(ctx)
+	return configgraph.PrepareOutgoingValue(v), diags
 }
 
 func (o *ApplyOracle) RootOutputs(ctx context.Context) RootModuleOutputs {
@@ -245,6 +224,6 @@ func (o *ApplyOracle) RootOutputs(ctx context.Context) RootModuleOutputs {
 	return CollectRootModuleOutputs(ctx, o.root)
 }
 
-func (o *ApplyOracle) Close(ctx context.Context) tfdiags.Diagnostics {
-	return o.root.CheckAll(ctx).Append(o.providers.Close(ctx))
+func (o *ApplyOracle) CheckAll(ctx context.Context) tfdiags.Diagnostics {
+	return o.root.CheckAll(ctx)
 }

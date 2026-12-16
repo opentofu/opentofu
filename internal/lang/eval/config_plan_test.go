@@ -13,8 +13,10 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty-debug/ctydebug"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/function"
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/configs"
@@ -306,12 +308,6 @@ type planGlueCallLog struct {
 	mu                       sync.Mutex
 }
 
-// PreProcess implements eval.PlanGlue
-func (p *planGlueCallLog) PreProcess(ctx context.Context, targeter func(addrs.Targetable)) {
-	// We don't currently do anything with calls to this method, because
-	// no tests we've written so far rely on it.
-}
-
 // PlanDesiredResourceInstance implements eval.PlanGlue.
 func (p *planGlueCallLog) PlanDesiredResourceInstance(ctx context.Context, inst *eval.DesiredResourceInstance) (cty.Value, tfdiags.Diagnostics) {
 	p.mu.Lock()
@@ -359,9 +355,7 @@ func (p *planGlueCallLog) PlanDesiredResourceInstance(ctx context.Context, inst 
 	return plannedVal, diags
 }
 
-// PostProcess implements eval.PlanGlue.
-func (p *planGlueCallLog) PostProcess(ctx context.Context) tfdiags.Diagnostics {
-	// We don't currently do anything with calls to this method, because
-	// no tests we've written so far rely on it.
-	return nil
+// ConfiguredFunction implements [eval.PlanGlue].
+func (p *planGlueCallLog) ConfiguredFunction(ctx context.Context, pf addrs.ProviderFunction, provider addrs.AbsProviderInstanceCorrect, rng hcl.Range) (function.Function, tfdiags.Diagnostics) {
+	panic("Not implemented for testing")
 }

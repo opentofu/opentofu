@@ -3,7 +3,7 @@
 // Copyright (c) 2023 HashiCorp, Inc.
 // SPDX-License-Identifier: MPL-2.0
 
-package shared
+package plugins
 
 import (
 	"context"
@@ -35,41 +35,3 @@ type Tracer struct {
 	StartEphemeralResourceInstanceClose func(ctx context.Context, addr addrs.AbsResourceInstance) context.Context
 	EndEphemeralResourceInstanceClose   func(ctx context.Context, addr addrs.AbsResourceInstance, diags tfdiags.Diagnostics)
 }
-
-// ContextWithTracer returns a new context derived from parent that carries
-// a [Tracer].
-//
-// Use the resulting context when calling [ApplyPlannedChanges], to get event
-// notification callbacks throughout the planning process.
-func ContextWithTracer(parent context.Context, tracer *Tracer) context.Context {
-	if tracer == nil {
-		return parent
-	}
-	return context.WithValue(parent, ctxTracerKey{}, tracer)
-}
-
-// contextTracer returns the [Tracer] associated with the given context,
-// or a pointer to [noopPlanTracer] if there is no associated tracer.
-//
-// The result is therefore guaranteed to never be nil, although the caller
-// must still check to see if each specific field it intends to use is nil or
-// not.
-func ContextTracer(ctx context.Context) *Tracer {
-	ret, _ := ctx.Value(ctxTracerKey{}).(*Tracer)
-	if ret == nil {
-		return &noopTracer
-	}
-	return ret
-}
-
-type ctxTracerKey struct{}
-
-// noopTracer is an all-nil [Tracer] we return from [contextTracer]
-// when the given context has no tracer, so that calling code only needs to
-// worry about the individual fields being nil and not the overall object
-// being nil.
-//
-// A pointer to this object must never be exposed outside of this package
-// because that would risk such a caller acceidentally modifying the shared
-// noop tracer.
-var noopTracer Tracer
