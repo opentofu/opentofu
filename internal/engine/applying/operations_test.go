@@ -75,7 +75,6 @@ func operationsForTesting(
 }
 
 type emptyConfigOracle struct {
-	plugins plugins.Plugins
 }
 
 // ResourceInstanceObjectMeta implements [configOracle].

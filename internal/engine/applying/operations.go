@@ -63,6 +63,8 @@ type execOperations struct {
 	// use during the apply phase.
 	plugins plugins.Plugins
 
+	// providers are the configured provider plugins we are managing during the
+	// apply phase.
 	providers *plugins.ManagedProviders
 
 	// completedexecution is used to signify that execgraph execution has completed.

@@ -37,6 +37,8 @@ type PlanGlue interface {
 	// called to report what exists in the desired state.
 	PlanDesiredResourceInstance(ctx context.Context, inst *DesiredResourceInstance) (cty.Value, tfdiags.Diagnostics)
 
+	// ConfiguredFunction builds a hcl function for the given ProviderFunction
+	// and configured provider address.
 	ConfiguredFunction(ctx context.Context, pf addrs.ProviderFunction, provider addrs.AbsProviderInstanceCorrect, rng hcl.Range) (function.Function, tfdiags.Diagnostics)
 }
 

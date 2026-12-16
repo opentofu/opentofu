@@ -41,9 +41,12 @@ type ApplyGlue interface {
 	// no information is available.
 	//
 	// Diagnostics from apply-time actions must be reported through some other
-	// channel controlled by the apply engine itself.
+	// channel controlled by the apply engine itself, with the only exception
+	// being ephemeral resources as they are handled differently.
 	ResourceInstanceFinalState(ctx context.Context, addr addrs.AbsResourceInstance) (cty.Value, tfdiags.Diagnostics)
 
+	// ConfiguredFunction builds a hcl function for the given ProviderFunction
+	// and configured provider address.
 	ConfiguredFunction(ctx context.Context, pf addrs.ProviderFunction, provider addrs.AbsProviderInstanceCorrect, rng hcl.Range) (function.Function, tfdiags.Diagnostics)
 }
 
@@ -96,8 +99,7 @@ type applyingEvalGlue struct {
 
 // ResourceInstanceValue implements [evalglue.Glue].
 func (g *applyingEvalGlue) ResourceInstanceValue(ctx context.Context, ri *configgraph.ResourceInstance, cfgVal cty.Value, providerInst exprs.FromValue[*configgraph.ProviderInstance], _ addrs.Set[addrs.AbsResourceInstance]) (cty.Value, tfdiags.Diagnostics) {
-	finalVal, _ := g.applyEngineGlue.ResourceInstanceFinalState(ctx, ri.Addr)
-	return finalVal, nil
+	return g.applyEngineGlue.ResourceInstanceFinalState(ctx, ri.Addr)
 }
 
 // ProviderFunction implements [evalglue.Glue]

@@ -139,7 +139,7 @@ func (e *evalGlue) ResourceInstanceFinalState(ctx context.Context, addr addrs.Ab
 	return e.graph.ResourceInstanceValue(ctx, addr), nil
 }
 
-// ProviderFunction implements [eval.PlanGlue].
-func (p *evalGlue) ConfiguredFunction(ctx context.Context, pf addrs.ProviderFunction, providerInst addrs.AbsProviderInstanceCorrect, rng hcl.Range) (function.Function, tfdiags.Diagnostics) {
-	return p.ops.providers.ConfiguredFunction(ctx, providerInst, pf, rng)
+// ProviderFunction implements [eval.ApplyGlue].
+func (e *evalGlue) ConfiguredFunction(ctx context.Context, pf addrs.ProviderFunction, providerInst addrs.AbsProviderInstanceCorrect, rng hcl.Range) (function.Function, tfdiags.Diagnostics) {
+	return e.ops.providers.ConfiguredFunction(ctx, providerInst, pf, rng)
 }

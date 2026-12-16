@@ -152,7 +152,7 @@ func (p *planGlue) PlanDesiredResourceInstance(ctx context.Context, inst *eval.D
 	return rv, diags
 }
 
-// ProviderFunction implements [eval.PlanGlue].
+// ConfiguredFunction implements [eval.PlanGlue].
 func (p *planGlue) ConfiguredFunction(ctx context.Context, pf addrs.ProviderFunction, providerInst addrs.AbsProviderInstanceCorrect, rng hcl.Range) (function.Function, tfdiags.Diagnostics) {
 	return p.providers.ConfiguredFunction(ctx, providerInst, pf, rng)
 }

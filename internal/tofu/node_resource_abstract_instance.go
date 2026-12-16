@@ -2103,6 +2103,10 @@ func (n *NodeAbstractResourceInstance) openEphemeralResource(ctx context.Context
 	}
 
 	n.ephemeralCloseFn = func() tfdiags.Diagnostics {
+		if resp.Close == nil {
+			// Critical error during opening
+			return nil
+		}
 		// We use the same context for close here, not sure if we want to consider using the context for the close node instead
 		return resp.Close(ctx).InConfigBody(config.Config, n.Addr.String())
 	}
