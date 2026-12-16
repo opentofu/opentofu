@@ -279,7 +279,10 @@ func (c TestCommand) Execute(args *arguments.Test, view views.Test) int {
 		default:
 			junitFile, err = os.Create(args.JUnit)
 			if err != nil {
-				diags.Append(err)
+				diags = diags.Append(tfdiags.Sourceless(
+					tfdiags.Error,
+					"Error creating JUnit XML file.",
+					err.Error()))
 				view.Diagnostics(nil, nil, diags)
 				return 1
 			}
@@ -288,7 +291,10 @@ func (c TestCommand) Execute(args *arguments.Test, view views.Test) int {
 
 		junitOutput := suite.ToJUnit()
 		if err := junitOutput.WriteXML(junitFile); err != nil {
-			diags.Append(err)
+			diags = diags.Append(tfdiags.Sourceless(
+				tfdiags.Error,
+				"Error writing JUnit XML file.",
+				err.Error()))
 			view.Diagnostics(nil, nil, diags)
 			return 1
 		}
