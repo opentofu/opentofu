@@ -143,7 +143,7 @@ func (f forcedErrorValuer) StaticCheckTraversal(traversal hcl.Traversal) tfdiags
 
 // Value implements Valuer.
 func (f forcedErrorValuer) Value(ctx context.Context) (ValueWithEvalSource, tfdiags.Diagnostics) {
-	return EvalResult(ValueWithoutEvalSource(cty.DynamicVal), f.diags)
+	return EvalResultWithEvalSource(ValueWithoutEvalSource(cty.DynamicVal), f.diags)
 }
 
 // ValueSourceRange implements Valuer.
@@ -159,7 +159,7 @@ func (f forcedErrorValuer) EvalableSourceRange() tfdiags.SourceRange {
 
 // Evaluate implements Evalable.
 func (f forcedErrorValuer) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (ValueWithEvalSource, tfdiags.Diagnostics) {
-	return EvalResult(ValueWithoutEvalSource(cty.DynamicVal), f.diags)
+	return EvalResultWithEvalSource(ValueWithoutEvalSource(cty.DynamicVal), f.diags)
 }
 
 // FunctionCalls implements Evalable.

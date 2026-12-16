@@ -74,9 +74,9 @@ type ModuleCallInstance struct {
 	validatedInputs grapheval.Once[cty.Value]
 }
 
-var _ exprs.Valuer = (*ModuleCallInstance)(nil)
+var _ Valuer = (*ModuleCallInstance)(nil)
 
-// StaticCheckTraversal implements exprs.Valuer.
+// StaticCheckTraversal implements [Valuer].
 func (m *ModuleCallInstance) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnostics {
 	// We don't perform any static type checking of accesses to a module's
 	// output value. Instead, we just wait until we have the final result
@@ -101,7 +101,7 @@ func (m *ModuleCallInstance) InputsValue(ctx context.Context) (cty.Value, tfdiag
 		if diags.HasErrors() {
 			return cty.DynamicVal, diags
 		}
-		moreDiags := m.Glue.ValidateInputs(ctx, inputsVal)
+		moreDiags := m.Glue.ValidateInputs(ctx, inputsVal.Value)
 		// FIXME: Our "contextual diagnostics" mechanism, where the callee provides
 		// an attribute path and then the caller discovers a suitable source range
 		// for each diagnostic based on information in the body, can only work
@@ -114,11 +114,11 @@ func (m *ModuleCallInstance) InputsValue(ctx context.Context) (cty.Value, tfdiag
 		if moreDiags.HasErrors() {
 			return cty.DynamicVal, diags
 		}
-		return inputsVal, diags
+		return inputsVal.Value, diags
 	}, m.InputsValuer.ValueSourceRange(), "Input values of %s", m.ModuleInstanceAddr)
 }
 
-// Value implements exprs.Valuer.
+// Value implements [Valuer].
 func (m *ModuleCallInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, m.ModuleInstanceAddr, "Value")
 	// The actual result value is decided by our caller, which is expected
@@ -143,7 +143,7 @@ func (m *ModuleCallInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diag
 	return exprs.EvalResult(m.Glue.OutputsValue(ctx))
 }
 
-// ValueSourceRange implements exprs.Valuer.
+// ValueSourceRange implements [Valuer].
 func (m *ModuleCallInstance) ValueSourceRange() *tfdiags.SourceRange {
 	return nil
 }

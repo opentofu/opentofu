@@ -46,9 +46,9 @@ type ProviderInstance struct {
 	validatedConfig grapheval.Once[cty.Value]
 }
 
-var _ exprs.Valuer = (*ProviderInstance)(nil)
+var _ Valuer = (*ProviderInstance)(nil)
 
-// StaticCheckTraversal implements exprs.Valuer.
+// StaticCheckTraversal implements [Valuer].
 func (p *ProviderInstance) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnostics {
 	var diags tfdiags.Diagnostics
 	if len(traversal) != 0 {
@@ -62,7 +62,7 @@ func (p *ProviderInstance) StaticCheckTraversal(traversal hcl.Traversal) tfdiags
 	return diags
 }
 
-// Value implements exprs.Valuer.
+// Value implements [Valuer].
 func (p *ProviderInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, p.Addr, "Value")
 	// The value for a provider instance as used in expressions is just an
@@ -110,12 +110,12 @@ func (p *ProviderInstance) ConfigValue(ctx context.Context) (cty.Value, tfdiags.
 		if diags.HasErrors() {
 			return cty.DynamicVal, diags
 		}
-		moreDiags := p.ValidateConfig(ctx, v)
+		moreDiags := p.ValidateConfig(ctx, v.Value)
 		diags = diags.Append(moreDiags)
 		if diags.HasErrors() {
 			return cty.DynamicVal, diags
 		}
-		return v, diags
+		return v.Value, diags
 	}, p.ConfigValuer.ValueSourceRange(), "Configured Value for %s", p.Addr)
 }
 
@@ -142,7 +142,7 @@ func (p *ProviderInstance) ResourceInstanceDependencies(ctx context.Context) ite
 	return ContributingResourceInstances(resultVal)
 }
 
-// ValueSourceRange implements exprs.Valuer.
+// ValueSourceRange implements [Valuer].
 func (p *ProviderInstance) ValueSourceRange() *tfdiags.SourceRange {
 	// TODO: Does it make sense to return the source range of the provider
 	// configuration block here, or is that confusing because our value

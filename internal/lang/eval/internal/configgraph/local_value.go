@@ -12,7 +12,6 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
-	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
@@ -22,15 +21,15 @@ type LocalValue struct {
 	RawValue *OnceValuer
 }
 
-var _ exprs.Valuer = (*LocalValue)(nil)
+var _ Valuer = (*LocalValue)(nil)
 
-// StaticCheckTraversal implements exprs.Valuer.
+// StaticCheckTraversal implements [Valuer].
 func (l *LocalValue) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnostics {
 	return l.RawValue.StaticCheckTraversal(traversal)
 }
 
-// Value implements exprs.Valuer.
-func (l *LocalValue) Value(ctx context.Context) (exprs.ValueWithEvalSource, tfdiags.Diagnostics) {
+// Value implements [Valuer].
+func (l *LocalValue) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, l.Addr, "Value")
 	// There aren't really any special rules for a local value: it just
 	// allows authors to associate a value with a name so they can reuse
@@ -40,14 +39,13 @@ func (l *LocalValue) Value(ctx context.Context) (exprs.ValueWithEvalSource, tfdi
 	// pending changes do not propagate through them!
 	// See TestContext2Plan_dataReferencesResourceIndirectly
 
-	v, diags := l.RawValue.Value(ctx)
-	v, _ = exprs.DeriveValueWithEvalSource(v, func(v cty.Value) (cty.Value, error) {
-		return objchange.RemovePendingChangesMark(v), nil
-	})
+	vRaw, diags := l.RawValue.Value(ctx)
+	v := vRaw.Value
+	v = objchange.RemovePendingChangesMark(v)
 	return v, diags
 }
 
-// ValueSourceRange implements exprs.Valuer.
+// ValueSourceRange implements [Valuer].
 func (l *LocalValue) ValueSourceRange() *tfdiags.SourceRange {
 	return l.RawValue.ValueSourceRange()
 }

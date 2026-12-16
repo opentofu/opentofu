@@ -83,12 +83,12 @@ func compileInstanceSelectorCount(_ context.Context, addr fmt.Stringer, countVal
 		selectInstances: func(ctx context.Context) (exprs.FromValue[configgraph.InstancesSeq], tfdiags.Diagnostics) {
 			var count int
 
-			countVal, diags := countValuer.Value(ctx)
+			countValWithSource, diags := countValuer.Value(ctx)
 			if diags.HasErrors() {
 				return exprs.Unknown[configgraph.InstancesSeq](), diags
 			}
 
-			countVal, countMarks := countVal.Unmark()
+			countVal, countMarks := countValWithSource.Value.Unmark()
 
 			// We do not allow ephemeral values in the count value
 			if _, ok := countMarks[marks.Ephemeral]; ok {
@@ -173,11 +173,11 @@ func compileInstanceSelectorEnabled(_ context.Context, addr fmt.Stringer, enable
 		sourceRange: nil,
 		selectInstances: func(ctx context.Context) (exprs.FromValue[configgraph.InstancesSeq], tfdiags.Diagnostics) {
 			var enabled bool
-			enabledVal, diags := enabledValuer.Value(ctx)
+			enabledValWithSource, diags := enabledValuer.Value(ctx)
 			if diags.HasErrors() {
 				return exprs.Unknown[configgraph.InstancesSeq](), diags
 			}
-			enabledVal, enabledMarks := enabledVal.Unmark()
+			enabledVal, enabledMarks := enabledValWithSource.Value.Unmark()
 
 			depMarks, moreDiags := deps.Marks(ctx)
 			diags = diags.Append(moreDiags)
@@ -263,11 +263,11 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 		selectInstances: func(ctx context.Context) (exprs.FromValue[configgraph.InstancesSeq], tfdiags.Diagnostics) {
 			const errSummary = "Invalid for_each argument"
 
-			rawVal, diags := forEachValuer.Value(ctx)
+			rawValWithSource, diags := forEachValuer.Value(ctx)
 			if diags.HasErrors() {
 				return exprs.Unknown[configgraph.InstancesSeq](), diags
 			}
-			rawVal, rawMarks := rawVal.Unmark()
+			rawVal, rawMarks := rawValWithSource.Value.Unmark()
 
 			depMarks, moreDiags := deps.Marks(ctx)
 			diags = diags.Append(moreDiags)

@@ -9,7 +9,6 @@ import (
 	"context"
 	"sync"
 
-	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/logging"
 	"github.com/opentofu/opentofu/internal/tfdiags"
@@ -50,7 +49,7 @@ func (g *CheckGroup) CheckChild(ctx context.Context, child allChecker) {
 	})
 }
 
-func (g *CheckGroup) CheckValuer(ctx context.Context, v exprs.Valuer) {
+func (g *CheckGroup) CheckValuer(ctx context.Context, v Valuer) {
 	ctx, panicHandler := logging.PanicHandlerWithContext(ctx, "")
 	g.wg.Go(func() {
 		defer panicHandler()

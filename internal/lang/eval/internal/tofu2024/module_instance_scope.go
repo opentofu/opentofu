@@ -214,7 +214,7 @@ func (m *moduleInstanceScope) resolveResourceAttr(addr addrs.Resource, rng tfdia
 			Subject:  rng.ToHCL().Ptr(),
 		})
 	}
-	return exprs.ValueOf(r), diags
+	return exprs.ValueOf(configgraph.ValuerToExprsValuer(r)), diags
 }
 
 func (m *moduleInstanceScope) resolveSimpleChildAttr(topSymbol string, ref hcl.TraverseAttr) (exprs.Attribute, tfdiags.Diagnostics) {
@@ -237,7 +237,7 @@ func (m *moduleInstanceScope) resolveSimpleChildAttr(topSymbol string, ref hcl.T
 			})
 			return nil, diags
 		}
-		return exprs.ValueOf(v), diags
+		return exprs.ValueOf(configgraph.ValuerToExprsValuer(v)), diags
 
 	case "local":
 		v, ok := m.inst.localValueNodes[addrs.LocalValue{Name: ref.Name}]
@@ -250,7 +250,7 @@ func (m *moduleInstanceScope) resolveSimpleChildAttr(topSymbol string, ref hcl.T
 			})
 			return nil, diags
 		}
-		return exprs.ValueOf(v), diags
+		return exprs.ValueOf(configgraph.ValuerToExprsValuer(v)), diags
 
 	case "module":
 		v, ok := m.inst.moduleCallNodes[addrs.ModuleCall{Name: ref.Name}]
@@ -263,7 +263,7 @@ func (m *moduleInstanceScope) resolveSimpleChildAttr(topSymbol string, ref hcl.T
 			})
 			return nil, diags
 		}
-		return exprs.ValueOf(v), diags
+		return exprs.ValueOf(configgraph.ValuerToExprsValuer(v)), diags
 	case "terraform", "tofu":
 		var val cty.Value
 

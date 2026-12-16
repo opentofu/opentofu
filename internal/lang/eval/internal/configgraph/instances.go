@@ -166,7 +166,7 @@ type instanceCompiler[T any] func(ctx context.Context, key addrs.InstanceKey, re
 // valueForInstances turns a compiled set of instances of a type that implements
 // [Valuer] into our conventional representation of a particular set of
 // instances as a value for use elsewhere in the configuration.
-func valueForInstances[T exprs.Valuer](ctx context.Context, insts *compiledInstances[T]) cty.Value {
+func valueForInstances[T Valuer](ctx context.Context, insts *compiledInstances[T]) cty.Value {
 	// All return paths from this function MUST include the
 	// effect of .WithMarks(insts.ValueMarks), to make sure that
 	// dynamic resource dependency tracking is effective when

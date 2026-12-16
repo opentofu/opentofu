@@ -130,7 +130,7 @@ type ResourceInstanceAttributePath struct {
 	Path             cty.Path
 }
 
-var _ exprs.Valuer = (*ResourceInstance)(nil)
+var _ Valuer = (*ResourceInstance)(nil)
 
 // IsExpansionPlaceholder returns true if this object is acting as a placeholder
 // for zero or more instances whose existence and addresses cannot be decided
@@ -139,7 +139,7 @@ func (ri *ResourceInstance) IsExpansionPlaceholder() bool {
 	return ri.Addr.IsPlaceholder()
 }
 
-// StaticCheckTraversal implements exprs.Valuer.
+// StaticCheckTraversal implements [Valuer].
 func (ri *ResourceInstance) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnostics {
 	return ri.ConfigValuer.StaticCheckTraversal(traversal)
 }
@@ -170,7 +170,7 @@ func (ri *ResourceInstance) ConfigValue(ctx context.Context) (v cty.Value, diags
 		return exprs.AsEvalError(cty.DynamicVal), diags
 	}
 
-	return configVal, diags
+	return configVal.Value, diags
 }
 
 // ReplaceOrder describes the "replace ordering" constraints for for this
@@ -190,7 +190,8 @@ func (ri *ResourceInstance) ReplaceOrder(ctx context.Context) (exprs.FromValue[r
 	}
 	rng := ri.CreateBeforeDestroyValuer.ValueSourceRange()
 
-	cbdVal, diags := ri.CreateBeforeDestroyValuer.Value(ctx)
+	cbdValWithSource, diags := ri.CreateBeforeDestroyValuer.Value(ctx)
+	cbdVal := cbdValWithSource.Value
 	const errSummary = "Invalid create_before_destroy argument"
 	if cbdVal == cty.NilVal {
 		if !diags.HasErrors() {
@@ -239,7 +240,7 @@ func (ri *ResourceInstance) ReplaceOrder(ctx context.Context) (exprs.FromValue[r
 	return ret, rng, diags
 }
 
-// Value implements exprs.Valuer.
+// Value implements [Valuer].
 func (ri *ResourceInstance) Value(ctx context.Context) (v cty.Value, diags tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, ri.Addr, "Value")
 	return ri.valueOnce.Do(ctx, func(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
@@ -317,7 +318,7 @@ func (ri *ResourceInstance) Value(ctx context.Context) (v cty.Value, diags tfdia
 		}
 
 		return exprs.EvalResult(resultVal, diags)
-	}, ri.ConfigValuer.ValueSourceRange(), "Value of %s", ri.Addr)
+	}, ri.ConfigValuer.ValueSourceRange(), "Value of instance %s", ri.Addr)
 }
 
 func (ri *ResourceInstance) ProviderInstance(ctx context.Context) (exprs.FromValue[*ProviderInstance], tfdiags.Diagnostics) {
@@ -362,7 +363,7 @@ func (ri *ResourceInstance) ResourceInstanceDependencies(ctx context.Context) it
 	}
 }
 
-// ValueSourceRange implements exprs.Valuer.
+// ValueSourceRange implements [Valuer].
 func (ri *ResourceInstance) ValueSourceRange() *tfdiags.SourceRange {
 	return ri.ConfigValuer.ValueSourceRange()
 }

@@ -154,8 +154,9 @@ func evaluateImportExpression(
 	}
 
 	// evaluate the import expression and take into consideration the for_each key (if exists)
-	val, evalDiags := exprs.NewClosure(exprs.EvalableHCLExpression(expr), scope).Value(ctx)
+	valWithSource, evalDiags := exprs.NewClosure(exprs.EvalableHCLExpression(expr), scope).Value(ctx)
 	diags = diags.Append(evalDiags)
+	val := valWithSource.Value
 
 	if wantType != cty.DynamicPseudoType {
 		var convErr error
@@ -306,10 +307,11 @@ func parseImportIndexKeyExpr(ctx context.Context, expr hcl.Expression, scope exp
 	}
 
 	// evaluate and take into consideration the for_each key (if exists)
-	val, diags := exprs.NewClosure(exprs.EvalableHCLExpression(expr), scope).Value(ctx)
+	valWithSource, diags := exprs.NewClosure(exprs.EvalableHCLExpression(expr), scope).Value(ctx)
 	if diags.HasErrors() {
 		return idx, diags
 	}
+	val := valWithSource.Value
 
 	if !val.IsKnown() {
 		diags = diags.Append(&hcl.Diagnostic{

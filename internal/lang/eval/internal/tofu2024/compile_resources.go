@@ -312,7 +312,7 @@ func compileModuleInstanceResource(
 					}
 
 					path := traversalToPath(ref.Remaining)
-					for ri := range configgraph.ContributingResourceInstances(refVal) {
+					for ri := range configgraph.ContributingResourceInstances(refVal.Value) {
 						if !ri.Addr.Resource.Resource.Equal(refAddr) {
 							continue
 						}
@@ -377,7 +377,7 @@ func compileModuleInstanceResource(
 
 					return v, vDiags
 				},
-			), "Value of %s", instAddr)
+			), "Config Value of %s", instAddr)
 
 			inst := &configgraph.ResourceInstance{
 				Addr:                      instAddr,

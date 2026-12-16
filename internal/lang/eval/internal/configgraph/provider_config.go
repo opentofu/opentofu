@@ -61,7 +61,7 @@ type ProviderConfig struct {
 	instancesResult grapheval.Once[*compiledInstances[*ProviderInstance]]
 }
 
-var _ exprs.Valuer = (*ProviderConfig)(nil)
+var _ Valuer = (*ProviderConfig)(nil)
 
 // Instances returns the instances that are selected for this provider config in
 // its configuration, without evaluating their configuration objects yet.
@@ -94,12 +94,12 @@ func (p *ProviderConfig) decideInstances(ctx context.Context) (*compiledInstance
 	}, &p.DeclRange, "Decide instances of %s", p.Addr)
 }
 
-// StaticCheckTraversal implements exprs.Valuer.
+// StaticCheckTraversal implements [Valuer].
 func (p *ProviderConfig) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnostics {
 	return staticCheckTraversalForInstances(p.InstanceSelector, traversal)
 }
 
-// Value implements exprs.Valuer.
+// Value implements [Valuer].
 func (p *ProviderConfig) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, p.Addr, "Value")
 	selection, diags := p.decideInstances(ctx)
@@ -113,7 +113,7 @@ func (p *ProviderConfig) Value(ctx context.Context) (cty.Value, tfdiags.Diagnost
 	return valueForInstances(ctx, selection), diags
 }
 
-// ValueSourceRange implements exprs.Valuer.
+// ValueSourceRange implements [Valuer].
 func (p *ProviderConfig) ValueSourceRange() *tfdiags.SourceRange {
 	return &p.DeclRange
 }

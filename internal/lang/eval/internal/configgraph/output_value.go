@@ -56,7 +56,7 @@ type OutputValue struct {
 	valueOnce grapheval.Once[cty.Value]
 }
 
-var _ exprs.Valuer = (*OutputValue)(nil)
+var _ Valuer = (*OutputValue)(nil)
 
 // ResultTypeConstraint returns a type constraint that all possible results
 // of this output value are guaranteed to conform to.
@@ -68,7 +68,7 @@ func (o *OutputValue) ResultTypeConstraint() cty.Type {
 	return o.TargetType.WithoutOptionalAttributesDeep()
 }
 
-// StaticCheckTraversal implements exprs.Valuer.
+// StaticCheckTraversal implements [Valuer].
 func (o *OutputValue) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnostics {
 	// We're checking against the type constraint that the final value is
 	// guaranteed to conform to, rather than whatever type the raw value
@@ -81,7 +81,7 @@ func (o *OutputValue) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diag
 	return exprs.StaticCheckTraversalThroughType(traversal, typeConstraint)
 }
 
-// Value implements exprs.Valuer.
+// Value implements [Valuer].
 func (o *OutputValue) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	return o.valueOnce.Do(ctx, o.value, o.ValueSourceRange(), "Value of %s", o.Addr)
 }
@@ -104,7 +104,8 @@ func (o *OutputValue) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics
 		return exprs.AsEvalError(cty.UnknownVal(o.TargetType.WithoutOptionalAttributesDeep())).WithMarks(preconditionMarks), diags
 	}
 
-	rawV, moreDiags := o.RawValue.Value(ctx)
+	rawVWithSource, moreDiags := o.RawValue.Value(ctx)
+	rawV := rawVWithSource.Value
 	diags = diags.Append(moreDiags)
 	if o.TargetDefaults != nil {
 		rawV = o.TargetDefaults.Apply(rawV)
@@ -135,7 +136,7 @@ func (o *OutputValue) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics
 	return finalV, diags
 }
 
-// ValueSourceRange implements exprs.Valuer.
+// ValueSourceRange implements [Valuer].
 func (o *OutputValue) ValueSourceRange() *tfdiags.SourceRange {
 	return o.RawValue.ValueSourceRange()
 }

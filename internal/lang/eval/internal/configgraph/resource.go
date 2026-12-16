@@ -84,7 +84,7 @@ type Resource struct {
 	valueResult grapheval.Once[cty.Value]
 }
 
-var _ exprs.Valuer = (*Resource)(nil)
+var _ Valuer = (*Resource)(nil)
 
 // IsExpansionPlaceholder returns true if this object is acting as a placeholder
 // for zero or more resources whose existence and addresses cannot be decided
@@ -125,12 +125,12 @@ func (r *Resource) Instances(ctx context.Context) map[addrs.InstanceKey]*Resourc
 	return result.Instances
 }
 
-// StaticCheckTraversal implements exprs.Valuer.
+// StaticCheckTraversal implements [Valuer].
 func (r *Resource) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnostics {
 	return staticCheckTraversalForInstances(r.InstanceSelector, traversal)
 }
 
-// Value implements exprs.Valuer.
+// Value implements [Valuer].
 func (r *Resource) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	return r.valueResult.Do(ctx, r.value, &r.DeclRange, "Value of %s", r.Addr)
 }
@@ -147,7 +147,7 @@ func (r *Resource) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	return valueForInstances(ctx, selection), diags
 }
 
-// ValueSourceRange implements exprs.Valuer.
+// ValueSourceRange implements [Valuer].
 func (r *Resource) ValueSourceRange() *tfdiags.SourceRange {
 	return &r.DeclRange
 }
@@ -168,7 +168,8 @@ func (r *Resource) ActionIfUnwanted(ctx context.Context) (exprs.WithSourceRange[
 	}
 	rng := r.DeleteWhenUnwantedValuer.ValueSourceRange()
 
-	val, diags := r.DeleteWhenUnwantedValuer.Value(ctx)
+	valWithSource, diags := r.DeleteWhenUnwantedValuer.Value(ctx)
+	val := valWithSource.Value
 	if val == cty.NilVal {
 		if !diags.HasErrors() {
 			panic("DeleteWhenUnwantedValuer returned cty.NilVal without errors")
@@ -191,7 +192,8 @@ func (r *Resource) PreventDestroy(ctx context.Context) (exprs.WithSourceRange[bo
 	}
 	rng := r.PreventDestroyValuer.ValueSourceRange()
 
-	preventDestroyVal, diags := r.PreventDestroyValuer.Value(ctx)
+	preventDestroyValWithSource, diags := r.PreventDestroyValuer.Value(ctx)
+	preventDestroyVal := preventDestroyValWithSource.Value
 	if preventDestroyVal == cty.NilVal {
 		if !diags.HasErrors() {
 			panic("PreventDestroyValuer returned cty.NilVal without errors")

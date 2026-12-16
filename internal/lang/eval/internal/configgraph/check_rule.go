@@ -65,8 +65,8 @@ type CheckRule struct {
 }
 
 func (r *CheckRule) Check(ctx context.Context) (checks.Status, cty.ValueMarks, tfdiags.Diagnostics) {
-	rawResult, diags := r.ConditionValuer.Value(ctx)
-	rawResult, resultMarks := rawResult.Unmark()
+	markedResult, diags := r.ConditionValuer.Value(ctx)
+	rawResult, resultMarks := markedResult.Value.Unmark()
 	if diags.HasErrors() {
 		resultMarks[exprs.EvalError] = struct{}{}
 		return checks.StatusError, resultMarks, diags
@@ -95,12 +95,12 @@ func (r *CheckRule) Check(ctx context.Context) (checks.Status, cty.ValueMarks, t
 }
 
 func (r *CheckRule) ErrorMessage(ctx context.Context) (string, tfdiags.Diagnostics) {
-	rawResult, diags := r.ErrorMessageValuer.Value(ctx)
+	errResult, diags := r.ErrorMessageValuer.Value(ctx)
 	if diags.HasErrors() {
 		return "", diags
 	}
 	errMsg := ""
-	rawResult, err := convert.Convert(rawResult, cty.String)
+	rawResult, err := convert.Convert(errResult.Value, cty.String)
 	if err == nil && rawResult.IsNull() {
 		err = fmt.Errorf("value must not be null")
 	}

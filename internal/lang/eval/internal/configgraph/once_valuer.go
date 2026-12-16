@@ -41,19 +41,19 @@ type OnceValuer struct {
 	inner exprs.Valuer
 }
 
-// StaticCheckTraversal implements exprs.Valuer.
+// StaticCheckTraversal implements [exprs.Valuer].
 func (v *OnceValuer) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnostics {
 	return v.inner.StaticCheckTraversal(traversal)
 }
 
-// Value implements exprs.Valuer.
+// Value implements [exprs.Valuer].
 func (v *OnceValuer) Value(ctx context.Context) (exprs.ValueWithEvalSource, tfdiags.Diagnostics) {
 	return v.once.Do(ctx, func(ctx context.Context) (exprs.ValueWithEvalSource, tfdiags.Diagnostics) {
 		return v.inner.Value(ctx)
 	}, v.inner.ValueSourceRange(), v.label, v.labelArgs...)
 }
 
-// ValueSourceRange implements exprs.Valuer.
+// ValueSourceRange implements [exprs.Valuer].
 func (v *OnceValuer) ValueSourceRange() *tfdiags.SourceRange {
 	return v.inner.ValueSourceRange()
 }

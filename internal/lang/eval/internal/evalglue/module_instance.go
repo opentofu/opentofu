@@ -12,7 +12,6 @@ import (
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/getproviders"
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/configgraph"
-	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
@@ -70,7 +69,7 @@ type CompiledModuleInstance interface {
 	// about the module instance returning an unsuitable value -- so that
 	// the decisions here can potentially evolve in future without causing
 	// panics or other misbehavior.
-	ResultValuer(ctx context.Context) exprs.Valuer
+	ResultValuer(ctx context.Context) configgraph.Valuer
 
 	// ResourceInstanceObjectMeta returns whatever metadata applies to the
 	// specified resource instance object based only on information available in

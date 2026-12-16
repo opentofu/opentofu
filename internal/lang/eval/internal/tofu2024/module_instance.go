@@ -18,7 +18,6 @@ import (
 	"github.com/opentofu/opentofu/internal/getproviders"
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/configgraph"
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/evalglue"
-	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/plans"
 	"github.com/opentofu/opentofu/internal/refactoring"
@@ -106,8 +105,8 @@ func (c *CompiledModuleInstance) CheckAll(ctx context.Context) tfdiags.Diagnosti
 	return cg.Complete(ctx)
 }
 
-// ResultValuer implements evalglue.CompiledModuleInstance.
-func (c *CompiledModuleInstance) ResultValuer(ctx context.Context) exprs.Valuer {
+// ResultValuer implements [evalglue.CompiledModuleInstance].
+func (c *CompiledModuleInstance) ResultValuer(ctx context.Context) configgraph.Valuer {
 	// This causes our module instance to effectively be bridged directly into
 	// the calling module instance, without the caller needing to be aware
 	// of that implementation detail.

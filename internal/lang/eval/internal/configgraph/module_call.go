@@ -91,7 +91,7 @@ type ModuleCall struct {
 	valueResult grapheval.Once[cty.Value]
 }
 
-var _ exprs.Valuer = (*ModuleCall)(nil)
+var _ Valuer = (*ModuleCall)(nil)
 
 // Instances returns the instances that are selected for this module call in
 // its configuration, without evaluating their configuration objects yet.
@@ -130,8 +130,8 @@ func (c *ModuleCall) SourceArguments(ctx context.Context) (exprs.FromValue[Modul
 	// always return their combined marks even if one is invalid.
 	const sourceDiagSummary = "Invalid module source address"
 	const versionDiagSummary = "Invalid module version constraints"
-	sourceStr, sourceMarks, sourceErr := decodeModuleCallSourceArgumentString(sourceVal, false)
-	versionStr, versionMarks, versionErr := decodeModuleCallSourceArgumentString(versionVal, true)
+	sourceStr, sourceMarks, sourceErr := decodeModuleCallSourceArgumentString(sourceVal.Value, false)
+	versionStr, versionMarks, versionErr := decodeModuleCallSourceArgumentString(versionVal.Value, true)
 	allMarks := make(cty.ValueMarks)
 	maps.Copy(allMarks, sourceMarks)
 	maps.Copy(allMarks, versionMarks)
@@ -288,12 +288,12 @@ func (c *ModuleCall) decideInstances(ctx context.Context) (*compiledInstances[*M
 	}, &c.DeclRange, "Decide instances of %s", c.Addr)
 }
 
-// StaticCheckTraversal implements exprs.Valuer.
+// StaticCheckTraversal implements [Valuer].
 func (c *ModuleCall) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnostics {
 	return staticCheckTraversalForInstances(c.InstanceSelector, traversal)
 }
 
-// Value implements exprs.Valuer.
+// Value implements [Valuer].
 func (c *ModuleCall) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	return c.valueResult.Do(ctx, c.value, &c.DeclRange, "Value of %s", c.Addr)
 }
@@ -338,7 +338,7 @@ func (c *ModuleCall) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics)
 	return valueForInstances(ctx, selection).WithMarks(sourceMarks), diags
 }
 
-// ValueSourceRange implements exprs.Valuer.
+// ValueSourceRange implements [Valuer].
 func (c *ModuleCall) ValueSourceRange() *tfdiags.SourceRange {
 	return &c.DeclRange
 }

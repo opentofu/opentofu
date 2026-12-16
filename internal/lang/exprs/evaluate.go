@@ -37,7 +37,7 @@ func Evaluate(ctx context.Context, what Evalable, scope Scope) (ValueWithEvalSou
 	}
 	val, moreDiags := what.Evaluate(ctx, hclCtx)
 	diags = diags.Append(moreDiags)
-	return EvalResult(val, diags)
+	return EvalResultWithEvalSource(val, diags)
 }
 
 func buildHCLEvalContext(ctx context.Context, what Evalable, scope Scope) (*hcl.EvalContext, tfdiags.Diagnostics) {

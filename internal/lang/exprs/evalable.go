@@ -330,7 +330,7 @@ func (h *hclBodyJustAttributes) Evaluate(ctx context.Context, hclCtx *hcl.EvalCo
 		retAttrs[name] = val
 	}
 	if !typeKnown {
-		return EvalResult(ValueWithoutEvalSource(cty.DynamicVal), diags)
+		return EvalResultWithEvalSource(ValueWithoutEvalSource(cty.DynamicVal), diags)
 	}
 	// We don't use a top-level EvalError here because we selectively
 	// marked individual attribute values above, and we're confident

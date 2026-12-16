@@ -67,7 +67,7 @@ func compileProviderFunctions(
 			return fn, diags
 		}
 
-		maybeProvider, err := configgraph.ProviderInstanceFromValue(pv, reqdProvider.Type)
+		maybeProvider, err := configgraph.ProviderInstanceFromValue(pv.Value, reqdProvider.Type)
 		maybeProvider, providerMarks := maybeProvider.Unmark()
 		if err != nil {
 			diags = diags.Append(err)

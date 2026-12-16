@@ -51,7 +51,7 @@ type InputVariable struct {
 	//
 	// The given context has the values needed to support potentially evaluating
 	// other expressions inside the callback.
-	FinalizeValue func(context.Context, exprs.ValueWithEvalSource) (exprs.ValueWithEvalSource, tfdiags.Diagnostics)
+	FinalizeValue func(context.Context, cty.Value) (cty.Value, tfdiags.Diagnostics)
 
 	// Validation rules are user-defined checks that must succeed for the
 	// final value to be considered valid for use in downstream expressions.
@@ -61,19 +61,19 @@ type InputVariable struct {
 	// it, and returns a sequence of compiled [CheckRule] objects that
 	// test whether the author's configured conditions have been met
 	// for the given value.
-	CompileValidationRules func(ctx context.Context, value exprs.ValueWithEvalSource) iter.Seq[*CheckRule]
+	CompileValidationRules func(ctx context.Context, value cty.Value) iter.Seq[*CheckRule]
 
 	// valueOnce helps us to memoize the result from [InputVariable.Value]
 	// so that we'll definitely return a consistent value to every call without
 	// re-running whatever logic is behind the [InputVariable.FinalizeValue]
 	// implementation, which might involve side-effects that could produce
 	// different results
-	valueOnce grapheval.Once[exprs.ValueWithEvalSource]
+	valueOnce grapheval.Once[cty.Value]
 }
 
-var _ exprs.Valuer = (*InputVariable)(nil)
+var _ Valuer = (*InputVariable)(nil)
 
-// StaticCheckTraversal implements exprs.Valuer.
+// StaticCheckTraversal implements [Valuer].
 func (i *InputVariable) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnostics {
 	// We're checking against the type constraint that the final value is
 	// guaranteed to conform to, rather than whatever type the raw value
@@ -86,15 +86,15 @@ func (i *InputVariable) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Di
 	return exprs.StaticCheckTraversalThroughType(traversal, typeConstraint)
 }
 
-// Value implements exprs.Valuer.
-func (i *InputVariable) Value(ctx context.Context) (exprs.ValueWithEvalSource, tfdiags.Diagnostics) {
+// Value implements [Valuer].
+func (i *InputVariable) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, i.Addr, "Value")
-	return i.valueOnce.Do(ctx, func(ctx context.Context) (exprs.ValueWithEvalSource, tfdiags.Diagnostics) {
+	return i.valueOnce.Do(ctx, func(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 		return i.value(ctx)
 	}, i.ValueSourceRange(), "Value of %s", i.Addr)
 }
 
-func (i *InputVariable) value(ctx context.Context) (exprs.ValueWithEvalSource, tfdiags.Diagnostics) {
+func (i *InputVariable) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 
 	rawV, moreDiags := i.RawValue.Value(ctx)
@@ -104,9 +104,7 @@ func (i *InputVariable) value(ctx context.Context) (exprs.ValueWithEvalSource, t
 			return i.TargetDefaults.Apply(v), nil
 		})
 	}
-	finalV, err := exprs.DeriveValueWithEvalSource(rawV, func(v cty.Value) (cty.Value, error) {
-		return convert.Convert(v, i.TargetType)
-	})
+	finalV, err := convert.Convert(rawV.Value, i.TargetType)
 	if err != nil {
 		diags = diags.Append(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
@@ -114,7 +112,7 @@ func (i *InputVariable) value(ctx context.Context) (exprs.ValueWithEvalSource, t
 			Detail:   fmt.Sprintf("Unsuitable value for variable %q: %s.", i.Addr.Variable.Name, tfdiags.FormatError(err)),
 			Subject:  MaybeHCLSourceRange(i.ValueSourceRange()),
 		})
-		finalV = exprs.ValueWithoutEvalSource(exprs.AsEvalError(cty.UnknownVal(i.TargetType.WithoutOptionalAttributesDeep())))
+		finalV = exprs.AsEvalError(cty.UnknownVal(i.TargetType.WithoutOptionalAttributesDeep()))
 	}
 
 	// Apply any language-edition-specific transforms or checks to the value
@@ -130,16 +128,13 @@ func (i *InputVariable) value(ctx context.Context) (exprs.ValueWithEvalSource, t
 			// can still catch static-type-related problems in the validation
 			// rules but won't trigger confusing additional responses to
 			// whatever was wrong with finalV.
-			finalV.Value = cty.UnknownVal(i.TargetType.WithoutOptionalAttributesDeep())
-			finalV = exprs.DeriveEvalErrorValueWithEvalSource(finalV)
+			finalV = exprs.AsEvalError(cty.UnknownVal(i.TargetType.WithoutOptionalAttributesDeep()))
 		}
 	}
 
 	// Pending changes do not propagate through input vars
 	// See TestContext2Plan_dataReferencesResourceIndirectly
-	finalV, _ = exprs.DeriveValueWithEvalSource(finalV, func(v cty.Value) (cty.Value, error) {
-		return objchange.RemovePendingChangesMark(v), nil
-	})
+	finalV = objchange.RemovePendingChangesMark(finalV)
 
 	// Once we have our converted and prepared value we can finally compile
 	// the validation rules against it and then check them.
@@ -179,7 +174,7 @@ func (i *InputVariable) value(ctx context.Context) (exprs.ValueWithEvalSource, t
 	return finalV.WithMarks(validationMarks), diags
 }
 
-// ValueSourceRange implements exprs.Valuer.
+// ValueSourceRange implements [Valuer].
 func (i *InputVariable) ValueSourceRange() *tfdiags.SourceRange {
 	return i.RawValue.ValueSourceRange()
 }

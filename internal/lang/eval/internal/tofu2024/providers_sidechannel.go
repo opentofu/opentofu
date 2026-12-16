@@ -109,7 +109,7 @@ func compileProviderConfigRefMissingInRoot(
 
 			return &sidechannelProviderInstanceRefValuer{
 				localAddr:  providerInstAddr,
-				mainValuer: missingConfig,
+				mainValuer: configgraph.ValuerToExprsValuer(missingConfig),
 			}
 		}, func(localAddr addrs.LocalProviderConfig) (*configgraph.ProviderConfig, tfdiags.Diagnostics) {
 			return providerConfig(context.Background(), localAddr)
@@ -140,7 +140,7 @@ func compileProviderConfigRefModule(
 		if localConfig, ok := local[providerInstAddr]; ok {
 			return &sidechannelProviderInstanceRefValuer{
 				localAddr:   providerInstAddr,
-				mainValuer:  localConfig,
+				mainValuer:  configgraph.ValuerToExprsValuer(localConfig),
 				sourceRange: localConfig.DeclRange.ToHCL().Ptr(),
 			}
 		}
@@ -302,22 +302,24 @@ func (s *sidechannelProviderInstanceRefValuer) StaticCheckTraversal(traversal hc
 }
 
 // Value implements exprs.Valuer.
-func (s *sidechannelProviderInstanceRefValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (s *sidechannelProviderInstanceRefValuer) Value(ctx context.Context) (exprs.ValueWithEvalSource, tfdiags.Diagnostics) {
 	return s.value(ctx, true)
 }
 
 // value allows us to only check the "last" provider in the lookup chain for missing key value expressions.
-func (s *sidechannelProviderInstanceRefValuer) value(ctx context.Context, directProviderReferenceRequired bool) (cty.Value, tfdiags.Diagnostics) {
-	var firstVal cty.Value
+func (s *sidechannelProviderInstanceRefValuer) value(ctx context.Context, directProviderReferenceRequired bool) (exprs.ValueWithEvalSource, tfdiags.Diagnostics) {
+	var firstValWithSource exprs.ValueWithEvalSource
 	var diags tfdiags.Diagnostics
 	if sideChannelProvider, ok := s.mainValuer.(*sidechannelProviderInstanceRefValuer); ok {
-		firstVal, diags = sideChannelProvider.value(ctx, false)
+		firstValWithSource, diags = sideChannelProvider.value(ctx, false)
 	} else {
-		firstVal, diags = s.mainValuer.Value(ctx)
+		firstValWithSource, diags = s.mainValuer.Value(ctx)
 	}
 	if diags.HasErrors() {
-		return exprs.AsEvalError(cty.DynamicVal), diags
+		return exprs.ValueWithoutEvalSource(exprs.AsEvalError(cty.DynamicVal)), diags
 	}
+
+	firstVal := firstValWithSource.Value
 
 	firstTy := firstVal.Type()
 	if configgraph.IsProviderInstanceRefType(firstTy) {
@@ -328,9 +330,9 @@ func (s *sidechannelProviderInstanceRefValuer) value(ctx context.Context, direct
 				Detail:   fmt.Sprintf("Provider configuration %s does not use for_each, so a reference to it must not include an instance key.", s.localAddr),
 				Subject:  s.sourceRange,
 			})
-			return exprs.AsEvalError(cty.DynamicVal), diags
+			return exprs.ValueWithoutEvalSource(exprs.AsEvalError(cty.DynamicVal)), diags
 		}
-		return firstVal, diags
+		return firstValWithSource, diags
 	} else if firstTy.IsObjectType() {
 		if s.instanceKeyValuer == nil {
 			if directProviderReferenceRequired {
@@ -341,25 +343,25 @@ func (s *sidechannelProviderInstanceRefValuer) value(ctx context.Context, direct
 					Detail:   fmt.Sprintf("Provider configuration %s uses for_each, so a reference to it must specify which instance to select using syntax like %s[\"example\"].", s.localAddr, s.localAddr),
 					Subject:  s.sourceRange,
 				})
-				return exprs.AsEvalError(cty.DynamicVal), diags
+				return exprs.ValueWithoutEvalSource(exprs.AsEvalError(cty.DynamicVal)), diags
 			}
-			return firstVal, diags
+			return firstValWithSource, diags
 		}
 		keyVal, moreDiags := s.instanceKeyValuer.Value(ctx)
 		diags = diags.Append(moreDiags)
 		if moreDiags.HasErrors() {
-			return exprs.AsEvalError(cty.DynamicVal), diags
+			return exprs.ValueWithoutEvalSource(exprs.AsEvalError(cty.DynamicVal)), diags
 		}
 		// We'll use HCL's "index" implementation here so that it'll treat
 		// things the same way as HCL would normally treat its index operator
 		// in a dynamic expression context, and return the same errors we're
 		// familiar with.
-		finalVal, hclDiags := hcl.Index(firstVal, keyVal, configgraph.MaybeHCLSourceRange(s.instanceKeyValuer.ValueSourceRange()))
+		finalVal, hclDiags := hcl.Index(firstVal, keyVal.Value, configgraph.MaybeHCLSourceRange(s.instanceKeyValuer.ValueSourceRange()))
 		diags = diags.Append(hclDiags)
 		if hclDiags.HasErrors() {
-			return exprs.AsEvalError(cty.DynamicVal), diags
+			return exprs.ValueWithoutEvalSource(exprs.AsEvalError(cty.DynamicVal)), diags
 		}
-		return finalVal, diags
+		return exprs.ValueWithoutEvalSource(finalVal), diags
 	} else {
 		// In this weird sidechannel land, firstVal should be either a single
 		// provider instance reference or an object caused by using for_each
@@ -371,7 +373,7 @@ func (s *sidechannelProviderInstanceRefValuer) value(ctx context.Context, direct
 			Detail:   fmt.Sprintf("The provider reference expression %s produced %#v instead of a provider reference. This is a bug in OpenTofu.", s.localAddr, firstTy),
 			Subject:  s.sourceRange,
 		})
-		return exprs.AsEvalError(cty.DynamicVal), diags
+		return exprs.ValueWithoutEvalSource(exprs.AsEvalError(cty.DynamicVal)), diags
 
 	}
 }

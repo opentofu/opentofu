@@ -123,7 +123,7 @@ func ProviderInstanceFromValuer(ctx context.Context, valuer *OnceValuer, forProv
 	if diags.HasErrors() {
 		return exprs.Unknown[*ProviderInstance]().Mark(exprs.EvalError), diags
 	}
-	inst, err := ProviderInstanceFromValue(v, forProvider)
+	inst, err := ProviderInstanceFromValue(v.Value, forProvider)
 	if err != nil {
 		diags = diags.Append(&hcl.Diagnostic{
 			Severity: hcl.DiagError,

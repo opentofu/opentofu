@@ -21,7 +21,7 @@ type ModuleInstance struct {
 	Addr addrs.ModuleInstance
 
 	// For the sake of this package a [ModuleInstance] is really just here
-	// to be an [exprs.Valuer] to expose as part of the value of a module
+	// to be an [Valuer] to expose as part of the value of a module
 	// call in the parent module, and so it doesn't know anything about
 	// what might have been declared inside the module instance. The
 	// relationships between child objects and their containing module
@@ -33,7 +33,7 @@ type ModuleInstance struct {
 	// OutputValuers are the valuers for each of the output values declared
 	// in the module. The result value of a module instance is an object
 	// value with an attribute for each element in this map.
-	OutputValuers map[addrs.OutputValue]*OnceValuer
+	OutputValuers map[addrs.OutputValue]Valuer
 
 	// callDeclRange is used for module instances that are produced because
 	// of a "module" block in a parent module, or by some similar mechanism
@@ -48,12 +48,12 @@ type ModuleInstance struct {
 }
 
 // The methods implemented in this file are primarily concerned with
-// [ModuleInstance] acting as an [exprs.Valuer]. Module instances also act
+// [ModuleInstance] acting as an [Valuer]. Module instances also act
 // as [exprs.Scope], but the implementations for that are in
 // module_instance_scope.go instead.
-var _ exprs.Valuer = (*ModuleInstance)(nil)
+var _ Valuer = (*ModuleInstance)(nil)
 
-// StaticCheckTraversal implements exprs.Valuer.
+// StaticCheckTraversal implements [Valuer].
 func (m *ModuleInstance) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnostics {
 	if len(traversal) == 0 {
 		return nil // empty traversal is always valid
@@ -90,7 +90,7 @@ func (m *ModuleInstance) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.D
 	return diags
 }
 
-// Value implements exprs.Valuer.
+// Value implements [Valuer].
 func (m *ModuleInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, m.Addr, "Value")
 	// The following is mechanically similar to evaluating an object constructor
@@ -114,14 +114,14 @@ func (m *ModuleInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagnost
 	return cty.ObjectVal(attrs), nil
 }
 
-// ValueSourceRange implements exprs.Valuer.
+// ValueSourceRange implements [Valuer].
 func (m *ModuleInstance) ValueSourceRange() *tfdiags.SourceRange {
 	return m.CallDeclRange
 }
 
 // CheckAll for a ModuleInstance doesn't actually really do anything at all
 // because a module instance only acts as a place to aggregate some output
-// value [exprs.Valuers] and so it doesn't actually have any "children" in
+// value [exprs.Valuer] and so it doesn't actually have any "children" in
 // the sense this package means that. ("children" in this package means,
 // for example, the relationship between a resource and its instances where
 // we think of the instances as being more tightly coupled to the resource they

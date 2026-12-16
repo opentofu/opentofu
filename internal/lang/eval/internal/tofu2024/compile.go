@@ -185,9 +185,9 @@ func CompileModuleInstance(
 	// we'll wire the output values up to the top-level module instance
 	// node so that it can produce the overall result object for this module
 	// instance.
-	ret.moduleInstanceNode.OutputValuers = make(map[addrs.OutputValue]*configgraph.OnceValuer, len(ret.outputValueNodes))
+	ret.moduleInstanceNode.OutputValuers = make(map[addrs.OutputValue]configgraph.Valuer, len(ret.outputValueNodes))
 	for addr, node := range ret.outputValueNodes {
-		ret.moduleInstanceNode.OutputValuers[addr] = configgraph.ValuerOnce(node, "Output values of %s", node.Addr)
+		ret.moduleInstanceNode.OutputValuers[addr] = node
 	}
 
 	return ret
