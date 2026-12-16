@@ -99,6 +99,13 @@ type evalGlue struct {
 // ResourceInstanceFinalState implements [eval.ApplyGlue].
 func (e *evalGlue) ResourceInstanceFinalState(ctx context.Context, addr addrs.AbsResourceInstance) (cty.Value, tfdiags.Diagnostics) {
 	if addr.Resource.Resource.Mode == addrs.EphemeralResourceMode {
+		if e.ops.completedExecution {
+			// Exec operations has completed and we are in CheckAll collection
+			// This resource was not visited during the execops walk and is therefore
+			// not needed.
+			return cty.DynamicVal, nil
+		}
+
 		// TODO consider reworking ResourceInstanceFinalState to provide the DesiredResourceInstance like plan
 		inst, configDiags := e.ops.configOracle.DesiredResourceInstance(ctx, addr)
 		if configDiags.HasErrors() {

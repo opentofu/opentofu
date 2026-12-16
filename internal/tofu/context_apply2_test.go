@@ -6054,10 +6054,9 @@ check "http_check" {
 func TestContext2Apply_ephemeralResourcesLifecycleCheck(t *testing.T) {
 	addr := mustAbsResourceAddr("ephemeral.test_ephemeral_resource.a")
 	cases := map[string]struct {
-		cfg                 *configs.Config
-		expectedHookCalls   []*testHookCall
-		additionalHookCalls []*testHookCall
-		expectedState       *states.Resource
+		cfg               *configs.Config
+		expectedHookCalls []*testHookCall
+		expectedState     *states.Resource
 	}{
 		"ephemeral is referenced by nothing else": {
 			cfg: testModuleInline(t, map[string]string{
@@ -6070,13 +6069,6 @@ ephemeral "test_ephemeral_resource" "a" {
 			expectedHookCalls: []*testHookCall{
 				// When the ephemeral resource is not referenced by other constructs, the apply graph removes it.
 				// Therefore, we expect only the actions from the plan phase.
-				{Action: "PreOpen", InstanceID: addr.String()},
-				{Action: "PostOpen", InstanceID: addr.String()},
-				{Action: "PreClose", InstanceID: addr.String()},
-				{Action: "PostClose", InstanceID: addr.String()},
-			},
-			additionalHookCalls: []*testHookCall{
-				// TODO The new runtime does not have this optimization and will open the ephemeral again during apply.
 				{Action: "PreOpen", InstanceID: addr.String()},
 				{Action: "PostOpen", InstanceID: addr.String()},
 				{Action: "PreClose", InstanceID: addr.String()},
@@ -6188,9 +6180,6 @@ resource "test_instance" "a" {
 				t.Errorf("unexpected ephemeral resource content in the state (-want,+got):\n%s", diff)
 			}
 			expectedHooks := tc.expectedHookCalls
-			if experimentalRuntimeEnabled() {
-				expectedHooks = append(expectedHooks, tc.additionalHookCalls...)
-			}
 			if diff := cmp.Diff(expectedHooks, h.Calls); diff != "" {
 				t.Errorf("unexpected hook calls (-want,+got):\n%s", diff)
 			}

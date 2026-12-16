@@ -64,6 +64,11 @@ type execOperations struct {
 	plugins plugins.Plugins
 
 	providers *plugins.ManagedProviders
+
+	// completedexecution is used to signify that execgraph execution has completed.
+	// This allows us to skip opening ephemeral resources that are not needed for
+	// apply operations
+	completedExecution bool
 }
 
 // The main operation methods of execOperations are spread across the separate
@@ -128,6 +133,8 @@ func (ops *execOperations) Finish(ctx context.Context, updateOutputs bool) (*sta
 		// Save the root outputs before closing the config oracle
 		rootOutputs = ops.configOracle.RootOutputs(ctx)
 	}
+
+	ops.completedExecution = true
 
 	diags = diags.Append(ops.configOracle.CheckAll(ctx))
 	diags = diags.Append(ops.providers.Close(ctx))
