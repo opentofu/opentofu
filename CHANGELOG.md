@@ -3,6 +3,7 @@ The v1.13.x release series is supported until **August 1 2027**.
 ## 1.13.12 (Unreleased)
 
 SECURITY ADVISORIES:
+- Resolved [GHSA-6v8p-grxf-g7q5](https://github.com/opentofu/opentofu/security/advisories/GHSA-6v8p-grxf-g7q5)
 - Resolved CVE-2026-88922 and CVE-2026-19585 ([#4920](https://github.com/opentofu/opentofu/issues/4920))
 - Resolved CVE-2026-97053 ([#4958](https://github.com/opentofu/opentofu/issues/4958))
 
