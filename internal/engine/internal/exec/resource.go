@@ -469,9 +469,7 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 
 		// For the DeleteWhenRemoved option in particular we take the _outermost_
 		// setting, so that e.g. a root module can override the setting chosen
-		// by a child module it calls. deleteWhenRemovedSet is set to true when
-		// we encounter the first explicit opinion about it, and then we ignore
-		// it for any nested modules.
+		// by a child module it calls.
 		switch fromModule.Want {
 		case eval.ResourceInstanceObjectWantUnspecified:
 			// If there's no "want" specified then this module's opinion about
@@ -516,26 +514,22 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 
 	// Now we'll finally resolve the ActionIfUnwanted and
 	// NewActionIfUnwanted fields, based on what we learned above.
-	if unwanted {
-		// If there are any explicit declarations that this object is unwanted
-		// then those declarations get priority over what the "action if
-		// unwanted" is.
-		if action, ok := resolveActionIfUnwanted(actionIfUnwantedFromUnwanted); ok {
-			ret.ActionIfUnwanted = action
-		}
-	} else {
-		// We prefer the prior state selection if any, and the "desired"
-		// selection otherwise.
-		if actionIfUnwantedFromPrior != resources.IfUnwantedUndecided {
-			ret.ActionIfUnwanted = exprs.Known(actionIfUnwantedFromPrior)
-		} else if action, ok := resolveActionIfUnwanted(actionIfUnwantedFromDesired); ok {
-			ret.ActionIfUnwanted = action
-		}
-	}
+	ret.ActionIfUnwanted = resolveActionIfUnwanted(unwanted, actionIfUnwantedFromDesired, actionIfUnwantedFromUnwanted, actionIfUnwantedFromPrior)
+
 	// NewActionIfUnwanted always comes from the "desired" declaration, if any,
 	// because it represents what the state should report on the next round.
-	if action, ok := resolveActionIfUnwanted(actionIfUnwantedFromDesired); ok {
-		ret.NewActionIfUnwanted = action
+	{
+		fromDesired, marks := actionIfUnwantedFromDesired.Unmark()
+		action, ok := fromDesired.ValueOk()
+		if ok {
+			if action == resources.IfUnwantedUndecided {
+				action = resources.IfUnwantedDelete
+			}
+			ret.NewActionIfUnwanted = exprs.Known(action).WithMarks(marks)
+		} else {
+			// unknown, so caller would presumably need to defer planning this
+			ret.NewActionIfUnwanted = actionIfUnwantedFromDesired
+		}
 	}
 
 	return ret
@@ -554,21 +548,44 @@ func (m *ResourceInstanceObjectMeta) PrimaryDeclRangeHCL() *hcl.Range {
 	return m.PrimaryDeclRange.ToHCL().Ptr()
 }
 
-// resolveActionIfUnwanted determines whether "found" expresses any opinion at
-// all about the action if unwanted, returning that opinion and true if so,
-// or a meaningless value and false if not.
-func resolveActionIfUnwanted(found exprs.FromValue[resources.ActionIfUnwanted]) (exprs.FromValue[resources.ActionIfUnwanted], bool) {
-	if !found.IsKnown() {
-		// An unknown value is preserved exactly as-is so that the caller
-		// can see that there's an unknown value in the configuration and
-		// react accordingly (e.g. by deferring changes for this object
-		// until a subsequent round if it turns out to be unwanted in
-		// this round.)
-		return found, true
+func resolveActionIfUnwanted(unwanted bool, fromDesired, fromUnwanted exprs.FromValue[resources.ActionIfUnwanted], fromPrior resources.ActionIfUnwanted) exprs.FromValue[resources.ActionIfUnwanted] {
+	if unwanted {
+		// When the object is "unwanted" then the configured value (e.g. from
+		// a "removed" block) takes priority, falling back to the state
+		// otherwise.
+		fromConfig, marks := fromUnwanted.Unmark()
+		fromConfigAction, ok := fromConfig.ValueOk()
+		if !ok {
+			// An unknown value is preserved exactly as-is so that the caller
+			// can see that there's an unknown value in the configuration and
+			// react accordingly (e.g. by deferring changes for this object
+			// until a subsequent round if it turns out to be unwanted in
+			// this round.)
+			return fromUnwanted
+		}
+		if fromConfigAction != resources.IfUnwantedUndecided {
+			return exprs.Known(fromConfigAction).WithMarks(marks)
+		}
+		if fromPrior != resources.IfUnwantedUndecided {
+			return exprs.Known(fromPrior).WithMarks(marks)
+		}
+		return exprs.Known(resources.IfUnwantedDelete).WithMarks(marks)
+	} else {
+		// When the object is "wanted" we use "forget" if either the
+		// configuration or prior state choose "forget", and "delete" otherwise.
+		fromConfig, marks := fromDesired.Unmark()
+		fromConfigAction, ok := fromConfig.ValueOk()
+		if !ok {
+			// An unknown value is preserved exactly as-is so that the caller
+			// can see that there's an unknown value in the configuration and
+			// react accordingly (e.g. by deferring changes for this object
+			// until a subsequent round if it turns out to be unwanted in
+			// this round.)
+			return fromDesired
+		}
+		if fromPrior == resources.IfUnwantedForget || fromConfigAction == resources.IfUnwantedForget {
+			return exprs.Known(resources.IfUnwantedForget).WithMarks(marks)
+		}
+		return exprs.Known(resources.IfUnwantedDelete).WithMarks(marks)
 	}
-	a, _ := found.Unmark()
-	if a.KnownValue() != resources.IfUnwantedUndecided {
-		return found, true
-	}
-	return exprs.Unknown[resources.ActionIfUnwanted](), false
 }
