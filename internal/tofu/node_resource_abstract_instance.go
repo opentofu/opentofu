@@ -28,7 +28,7 @@ import (
 	"github.com/opentofu/opentofu/internal/plans"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/providers"
-	"github.com/opentofu/opentofu/internal/shared"
+	"github.com/opentofu/opentofu/internal/resources"
 	"github.com/opentofu/opentofu/internal/states"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
@@ -2044,76 +2044,73 @@ func (n *NodeAbstractResourceInstance) openEphemeralResource(ctx context.Context
 	var diags tfdiags.Diagnostics
 	config := *n.Config
 
-	provider, providerSchema, err := n.getProvider(ctx, evalCtx)
+	provider, _, err := n.getProvider(ctx, evalCtx)
 	diags = diags.Append(err)
 	if diags.HasErrors() {
 		return cty.NilVal, diags
 	}
-	schema, _ := providerSchema.SchemaForResourceAddr(n.Addr.ContainingResource().Resource)
-	if schema == nil {
-		// Should be caught during validation, so we don't bother with a pretty error here
-		diags = diags.Append(fmt.Errorf("provider %q does not support ephemeral resource %q", n.ResolvedProvider.ProviderConfig, n.Addr.ContainingResource().Resource.Type))
+
+	rt := resources.NewEphemeralResourceType(n.Provider(), n.Addr.Resource.Resource.Type, provider)
+
+	log.Printf("[TRACE] openEphemeralResource: Re-validating config for %s", n.Addr)
+
+	moreDiags := rt.ValidateConfig(ctx, configVal)
+	diags = diags.Append(moreDiags)
+	if diags.HasErrors() {
 		return cty.NilVal, diags
 	}
 
-	ctx = shared.ContextWithTracer(ctx, &shared.Tracer{
-		StartEphemeralResourceInstanceOpen: func(ctx context.Context, addr addrs.AbsResourceInstance) context.Context {
+	log.Printf("[TRACE] openEphemeralResource: %s configuration is complete, so calling the provider", n.Addr)
+
+	resp, moreDiags := resources.Ephemeral(ctx, &resources.EphemeralResourceRequest{
+		Addr:        n.Addr,
+		ConfigValue: configVal,
+
+		Open: func(req *resources.EphemeralResourceOpenRequest) (*resources.EphemeralResourceOpenResponse, tfdiags.Diagnostics) {
 			_ = evalCtx.Hook(func(h Hook) (HookAction, error) {
-				return h.PreOpen(addr)
+				return h.PreOpen(n.Addr)
 			})
-			return ctx
+			resp, diags := rt.Open(ctx, req)
+			_ = evalCtx.Hook(func(h Hook) (HookAction, error) {
+				return h.PostOpen(n.Addr, diags.Err())
+			})
+			return resp, diags
 		},
-		EndEphemeralResourceInstanceOpen: func(ctx context.Context, addr addrs.AbsResourceInstance, diags tfdiags.Diagnostics) {
+		Renew: func(req *resources.OpenEphemeralResource) (*resources.OpenEphemeralResource, tfdiags.Diagnostics) {
 			_ = evalCtx.Hook(func(h Hook) (HookAction, error) {
-				return h.PostOpen(addr, diags.Err())
+				return h.PreRenew(n.Addr)
 			})
+			resp, diags := rt.Renew(ctx, req)
+			_ = evalCtx.Hook(func(h Hook) (HookAction, error) {
+				return h.PostRenew(n.Addr, diags.Err())
+			})
+			return resp, diags
 		},
-		StartEphemeralResourceInstanceRenew: func(ctx context.Context, addr addrs.AbsResourceInstance) context.Context {
+		Close: func(req *resources.OpenEphemeralResource) tfdiags.Diagnostics {
 			_ = evalCtx.Hook(func(h Hook) (HookAction, error) {
-				return h.PreRenew(addr)
+				return h.PreClose(n.Addr)
 			})
-			return ctx
-		},
-		EndEphemeralResourceInstanceRenew: func(ctx context.Context, addr addrs.AbsResourceInstance, diags tfdiags.Diagnostics) {
+			diags := rt.Close(ctx, req)
 			_ = evalCtx.Hook(func(h Hook) (HookAction, error) {
-				return h.PostRenew(addr, diags.Err())
+				return h.PostClose(n.Addr, diags.Err())
 			})
-		},
-		StartEphemeralResourceInstanceClose: func(ctx context.Context, addr addrs.AbsResourceInstance) context.Context {
-			_ = evalCtx.Hook(func(h Hook) (HookAction, error) {
-				return h.PreClose(addr)
-			})
-			return ctx
-		},
-		EndEphemeralResourceInstanceClose: func(ctx context.Context, addr addrs.AbsResourceInstance, diags tfdiags.Diagnostics) {
-			_ = evalCtx.Hook(func(h Hook) (HookAction, error) {
-				return h.PostClose(addr, diags.Err())
-			})
+			return diags
 		},
 	})
-	newVal, closeFn, openDiags := shared.OpenEphemeralResourceInstance(
-		ctx,
-		n.Addr,
-		schema.Block,
-		n.ResolvedProvider.ProviderConfig.Correct().Instance(n.ResolvedProviderKey),
-		provider,
-		configVal,
-	)
-
-	diags = diags.Append(openDiags.InConfigBody(config.Config, n.Addr.String()))
-	if diags.HasErrors() {
-		return newVal, diags
+	diags = diags.Append(moreDiags.InConfigBody(config.Config, n.Addr.String()))
+	if diags.HasErrors() || resp == nil {
+		return cty.NilVal, diags
 	}
 
 	n.ephemeralCloseFn = func() tfdiags.Diagnostics {
 		// We use the same context for close here, not sure if we want to consider using the context for the close node instead
-		return closeFn(ctx).InConfigBody(config.Config, n.Addr.String())
+		return resp.Close(ctx).InConfigBody(config.Config, n.Addr.String())
 	}
 	// Mark the renewal process started so that the Close() call can actually call the ephemeralCloseFn.
 	// This is to guard against possible race conditions.
 	n.renewStarted.Store(true)
 
-	return newVal, diags
+	return resp.Value, diags
 }
 
 // planDataSource deals with the main part of the data resource lifecycle:

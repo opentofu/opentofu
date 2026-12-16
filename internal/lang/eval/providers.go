@@ -20,6 +20,7 @@ import (
 	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/providers"
+	"github.com/opentofu/opentofu/internal/resources"
 	"github.com/opentofu/opentofu/internal/shared"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
@@ -139,15 +140,10 @@ func (p *managedProviders) ProviderInstance(ctx context.Context, addr addrs.AbsP
 func (p *managedProviders) OpenEphemeralResourceInstance(ctx context.Context, addr addrs.AbsResourceInstance, cfgVal cty.Value, provider addrs.Provider, maybeProviderInstance exprs.FromValue[addrs.AbsProviderInstanceCorrect]) (cty.Value, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 
-	schema, _ := p.ResourceTypeSchema(ctx, provider, addr.Resource.Resource.Mode, addr.Resource.Resource.Type)
-	if schema == nil || schema.Block == nil {
-		// Should be caught during validation, so we don't bother with a pretty error here
-		diags = diags.Append(fmt.Errorf("provider %q does not support ephemeral resource %q", provider, addr.Resource.Resource.Type))
-		return cty.NilVal, diags
+	// TODO the old engine also looks at depends_on
+	if !cfgVal.IsWhollyKnown() {
+		return cty.DynamicVal, diags
 	}
-
-	objTy := schema.Block.ImpliedType()
-	placeholderVal := cty.UnknownVal(objTy)
 
 	unmarkedProviderInstance, providerInstMarks := maybeProviderInstance.Unmark()
 	providerInstAddr, ok := unmarkedProviderInstance.ValueOk()
@@ -160,15 +156,10 @@ func (p *managedProviders) OpenEphemeralResourceInstance(ctx context.Context, ad
 		// to it, but that's tricky because we're implementing this inside
 		// the evaluator instead of in the planning engine and so there's
 		// not actually any concept of "deferred" out here.
-		return placeholderVal, diags
+		return cty.DynamicVal, diags
 	}
 	// FIXME: What should we do with the provider instance marks, if any?
 	_ = providerInstMarks
-
-	// TODO the old engine also looks at depends_on
-	if !cfgVal.IsWhollyKnown() {
-		return placeholderVal, diags
-	}
 
 	providerClient, moreDiags := p.ProviderInstance(ctx, providerInstAddr)
 	if providerClient == nil {
@@ -181,27 +172,68 @@ func (p *managedProviders) OpenEphemeralResourceInstance(ctx context.Context, ad
 	}
 	diags = diags.Append(moreDiags)
 	if moreDiags.HasErrors() {
-		return placeholderVal, diags
+		return cty.DynamicVal, diags
 	}
 
-	newVal, closeFunc, openDiags := shared.OpenEphemeralResourceInstance(
-		ctx,
-		addr,
-		schema.Block,
-		providerInstAddr,
-		providerClient,
-		cfgVal,
-	)
-	diags = diags.Append(openDiags)
-	if openDiags.HasErrors() {
-		return placeholderVal, diags
+	rt := resources.NewEphemeralResourceType(provider, addr.Resource.Resource.Type, providerClient)
+
+	moreDiags = rt.ValidateConfig(ctx, cfgVal)
+	diags = diags.Append(moreDiags)
+	if diags.HasErrors() {
+		return cty.DynamicVal, diags
+	}
+
+	tracer := shared.ContextTracer(ctx)
+
+	resp, moreDiags := resources.Ephemeral(ctx, &resources.EphemeralResourceRequest{
+		Addr:        addr,
+		ConfigValue: cfgVal,
+
+		Open: func(req *resources.EphemeralResourceOpenRequest) (*resources.EphemeralResourceOpenResponse, tfdiags.Diagnostics) {
+			openCtx := ctx
+			if cb := tracer.StartEphemeralResourceInstanceOpen; cb != nil {
+				openCtx = cb(ctx, addr)
+			}
+			resp, diags := rt.Open(openCtx, req)
+			if cb := tracer.EndEphemeralResourceInstanceOpen; cb != nil {
+				cb(openCtx, addr, diags)
+			}
+			return resp, diags
+		},
+		Renew: func(req *resources.OpenEphemeralResource) (*resources.OpenEphemeralResource, tfdiags.Diagnostics) {
+			renewCtx := ctx
+			if cb := tracer.StartEphemeralResourceInstanceRenew; cb != nil {
+				renewCtx = cb(ctx, addr)
+			}
+			resp, diags := rt.Renew(renewCtx, req)
+			if cb := tracer.EndEphemeralResourceInstanceRenew; cb != nil {
+				cb(renewCtx, addr, diags)
+			}
+			return resp, diags
+		},
+		Close: func(req *resources.OpenEphemeralResource) tfdiags.Diagnostics {
+			closeCtx := ctx
+			if cb := tracer.StartEphemeralResourceInstanceClose; cb != nil {
+				closeCtx = cb(closeCtx, addr)
+			}
+			diags := rt.Close(closeCtx, req)
+			if cb := tracer.EndEphemeralResourceInstanceClose; cb != nil {
+				cb(closeCtx, addr, diags)
+			}
+			return diags
+		},
+	})
+	diags = diags.Append(moreDiags)
+
+	if resp == nil {
+		return cty.DynamicVal, diags
 	}
 
 	p.closeStackMu.Lock()
-	p.closeStack = append(p.closeStack, closeFunc)
+	p.closeStack = append(p.closeStack, resp.Close)
 	p.closeStackMu.Unlock()
 
-	return newVal, diags
+	return resp.Value, diags
 }
 
 // ConfiguredFunction constructs a cty function given a provider and a function address.

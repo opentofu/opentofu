@@ -54,7 +54,7 @@ func ContextWithTracer(parent context.Context, tracer *Tracer) context.Context {
 // The result is therefore guaranteed to never be nil, although the caller
 // must still check to see if each specific field it intends to use is nil or
 // not.
-func contextTracer(ctx context.Context) *Tracer {
+func ContextTracer(ctx context.Context) *Tracer {
 	ret, _ := ctx.Value(ctxTracerKey{}).(*Tracer)
 	if ret == nil {
 		return &noopTracer
