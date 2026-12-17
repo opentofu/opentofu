@@ -41,7 +41,7 @@ type Valuer interface {
 	// fails, but returning an unknown value with a more specific type
 	// constraint can give more opportunities to proactively detect downstream
 	// errors in a single evaluation pass.
-	Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics)
+	Value(ctx context.Context) (ValueWithEvalSource, tfdiags.Diagnostics)
 
 	// StaticCheckTraversal checks whether the given relative traversal would
 	// be valid to apply to all values that the ExprValue method could possibly
@@ -114,8 +114,8 @@ func (c constantValuer) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Di
 }
 
 // Value implements Valuer.
-func (c constantValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-	return c.v, nil
+func (c constantValuer) Value(ctx context.Context) (ValueWithEvalSource, tfdiags.Diagnostics) {
+	return ValueWithoutEvalSource(c.v), nil
 }
 
 // ValueSourceRange implements Valuer.
@@ -142,8 +142,8 @@ func (f forcedErrorValuer) StaticCheckTraversal(traversal hcl.Traversal) tfdiags
 }
 
 // Value implements Valuer.
-func (f forcedErrorValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-	return EvalResult(cty.DynamicVal, f.diags)
+func (f forcedErrorValuer) Value(ctx context.Context) (ValueWithEvalSource, tfdiags.Diagnostics) {
+	return EvalResult(ValueWithoutEvalSource(cty.DynamicVal), f.diags)
 }
 
 // ValueSourceRange implements Valuer.
@@ -158,8 +158,8 @@ func (f forcedErrorValuer) EvalableSourceRange() tfdiags.SourceRange {
 }
 
 // Evaluate implements Evalable.
-func (f forcedErrorValuer) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (cty.Value, tfdiags.Diagnostics) {
-	return EvalResult(cty.DynamicVal, f.diags)
+func (f forcedErrorValuer) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (ValueWithEvalSource, tfdiags.Diagnostics) {
+	return EvalResult(ValueWithoutEvalSource(cty.DynamicVal), f.diags)
 }
 
 // FunctionCalls implements Evalable.
@@ -212,9 +212,15 @@ func (d derivedValuer) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Dia
 }
 
 // Value implements Valuer.
-func (d derivedValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-	v, diags := d.source.Value(ctx)
-	return d.project(ctx, v, diags)
+func (d derivedValuer) Value(ctx context.Context) (ValueWithEvalSource, tfdiags.Diagnostics) {
+	src, diags := d.source.Value(ctx)
+	// Since DeriveValueWithEvalSource uses error rather than diagnostics, we
+	// do some slightly-inelegant wrapping and unwrapping here.
+	derived, err := DeriveValueWithEvalSource(src, func(v cty.Value) (cty.Value, error) {
+		ret, diags := d.project(ctx, src.Value, diags)
+		return ret, diags.ErrWithWarnings()
+	})
+	return derived, tfdiags.New(err)
 }
 
 // ValueSourceRange implements Valuer.
