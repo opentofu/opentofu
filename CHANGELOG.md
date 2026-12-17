@@ -1,6 +1,8 @@
 The v1.12.x release series is supported until **February 1 2027**.
 
-## 1.12.14 (unreleased)
+## 1.12.15 (unreleased)
+
+## 1.12.14
 
 SECURITY ADVISORIES:
 - Resolved [GHSA-6v8p-grxf-g7q5](https://github.com/opentofu/opentofu/security/advisories/GHSA-6v8p-grxf-g7q5)
