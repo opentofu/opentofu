@@ -462,7 +462,7 @@ func TestSkipDestroy_Orphan(t *testing.T) {
 // TestSkipDestroy_Orphan_RemovedBlockOverrides tests that orphan resource's
 // SkipDestroy attribute in state should be overridden by removed block in config.
 func TestSkipDestroy_Orphan_RemovedBlockOverrides(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureSkipDestroy)
+	SkipExperimental(t, ExperimentalFeatureSkipDestroy, ExperimentalFeatureRemoved)
 	tc := skipDestroyTestCase{
 		name: "RemovedBlockOverridesStateFlag",
 		config: `
@@ -1371,6 +1371,8 @@ func TestSkipDestroy_RemovedBlock(t *testing.T) {
 // TestSkipDestroy_RemovedBlock_DeposedInstance tests removed block interactions with deposed instances.
 // Deposed instances follow the same rules as current instances for removed blocks.
 func TestSkipDestroy_RemovedBlock_DeposedInstance(t *testing.T) {
+	SkipExperimental(t, ExperimentalFeatureRemoved)
+
 	tests := []skipDestroyTestCase{
 		{
 			// Config: removed block with destroy=true, State: Deposed with SkipDestroy=true
