@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"os"
 	"path"
 	"slices"
 	"sort"
@@ -55,12 +54,7 @@ This command creates real infrastructure and will attempt to clean up the testin
 
 	args := arguments.BindTest(&cmd.CommandLine)
 	cmd.Run = func(meta Meta) int {
-		if args.JUnit == "-" {
-			streams := meta.View.GetStreams()
-			streams.Stdout = streams.Stderr
-			meta.View.SetStreams(streams)
-		}
-		return TestCommand{meta}.Execute(args, views.NewTest(args.View, meta.View))
+		return TestCommand{meta}.Execute(args, views.NewTest(args.View, meta.View, args.JUnit))
 	}
 
 	return cmd
@@ -271,33 +265,10 @@ func (c TestCommand) Execute(args *arguments.Test, view views.Test) int {
 
 	view.Conclusion(&suite)
 
-	if args.JUnit != "" {
-		var junitFile *os.File
-		switch args.JUnit {
-		case "-":
-			junitFile = os.Stdout
-		default:
-			junitFile, err = os.Create(args.JUnit)
-			if err != nil {
-				diags = diags.Append(tfdiags.Sourceless(
-					tfdiags.Error,
-					"Error creating JUnit XML file.",
-					err.Error()))
-				view.Diagnostics(nil, nil, diags)
-				return 1
-			}
-			defer junitFile.Close()
-		}
-
-		junitOutput := suite.ToJUnit()
-		if err := junitOutput.WriteXML(junitFile); err != nil {
-			diags = diags.Append(tfdiags.Sourceless(
-				tfdiags.Error,
-				"Error writing JUnit XML file.",
-				err.Error()))
-			view.Diagnostics(nil, nil, diags)
-			return 1
-		}
+	diags = diags.Append(view.WriteJUnit(suite))
+	if diags.HasErrors() {
+		view.Diagnostics(nil, nil, diags)
+		return 1
 	}
 
 	if suite.Status != moduletest.Pass {

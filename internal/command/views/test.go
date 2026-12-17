@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/mitchellh/colorstring"
 
@@ -73,18 +74,32 @@ type Test interface {
 	// operation alongside the current state as the state will be missing newly
 	// created resources that also need to be handled manually.
 	FatalInterruptSummary(run *moduletest.Run, file *moduletest.File, states map[*moduletest.Run]*states.State, created []*plans.ResourceInstanceChangeSrc)
+
+	// WriteJUnit writes JUnitXML to a the output file specified or to
+	// stdout if "-" is specified as the filename. If "-" is
+	// specified, *all* output from this view is written to stderr so
+	// that the XML can be cleanly parsed on stdout
+	WriteJUnit(moduletest.Suite) tfdiags.Diagnostics
 }
 
-func NewTest(args *arguments.View, view *View) Test {
+func NewTest(args *arguments.View, view *View, junitOutput string) Test {
+	if junitOutput == "-" {
+		streams := view.GetStreams()
+		streams.Stdout = streams.Stderr
+		view.SetStreams(streams)
+	}
+
 	var test Test
 	switch args.ViewType {
 	case arguments.ViewJSON:
 		test = &TestJSON{
-			view: NewJSONView(view, nil),
+			view:        NewJSONView(view, nil),
+			junitOutput: junitOutput,
 		}
 	case arguments.ViewHuman:
 		test = &TestHuman{
-			view: view,
+			view:        view,
+			junitOutput: junitOutput,
 		}
 	default:
 		panic(fmt.Sprintf("unknown view type %v", args.ViewType))
@@ -155,8 +170,16 @@ func (m TestMulti) FatalInterruptSummary(run *moduletest.Run, file *moduletest.F
 	}
 }
 
+func (m TestMulti) WriteJUnit(suite moduletest.Suite) (diags tfdiags.Diagnostics) {
+	for _, t := range m {
+		diags = diags.Append(t.WriteJUnit(suite))
+	}
+	return diags
+}
+
 type TestHuman struct {
-	view *View
+	view        *View
+	junitOutput string
 }
 
 var _ Test = (*TestHuman)(nil)
@@ -370,8 +393,13 @@ func (t *TestHuman) FatalInterruptSummary(run *moduletest.Run, file *moduletest.
 	}
 }
 
+func (t *TestHuman) WriteJUnit(suite moduletest.Suite) tfdiags.Diagnostics {
+	return writeJUnit(suite, t.junitOutput)
+}
+
 type TestJSON struct {
-	view *JSONView
+	view        *JSONView
+	junitOutput string
 }
 
 var _ Test = (*TestJSON)(nil)
@@ -605,6 +633,42 @@ func (t *TestJSON) FatalInterruptSummary(run *moduletest.Run, file *moduletest.F
 		"type", json.MessageTestInterrupt,
 		json.MessageTestInterrupt, message,
 		"@testfile", file.Name)
+}
+
+func writeJUnit(suite moduletest.Suite, junitPath string) (diags tfdiags.Diagnostics) {
+	if junitPath == "" {
+		return nil
+	}
+	var junitFile *os.File
+	switch junitPath {
+	case "-":
+		junitFile = os.Stdout
+	default:
+		var err error
+		junitFile, err = os.Create(junitPath)
+		if err != nil {
+			diags = diags.Append(tfdiags.Sourceless(
+				tfdiags.Error,
+				"Error creating JUnit XML file.",
+				err.Error()))
+			return diags
+		}
+		defer junitFile.Close()
+	}
+
+	junitOutput := suite.ToJUnit()
+	if err := junitOutput.WriteXML(junitFile); err != nil {
+		diags = diags.Append(tfdiags.Sourceless(
+			tfdiags.Error,
+			"Error writing JUnit XML file.",
+			err.Error()))
+		return diags
+	}
+	return nil
+}
+
+func (t *TestJSON) WriteJUnit(suite moduletest.Suite) (diags tfdiags.Diagnostics) {
+	return writeJUnit(suite, t.junitOutput)
 }
 
 func colorizeTestStatus(status moduletest.Status, color *colorstring.Colorize) string {
