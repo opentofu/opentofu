@@ -411,7 +411,7 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 	// at the end.
 	var actionIfUnwantedFromPrior resources.ActionIfUnwanted
 	actionIfUnwantedFromUnwanted := exprs.Known(resources.IfUnwantedUndecided)
-	actionIfUnwantedFromDesired := exprs.Known(resources.IfUnwantedUndecided)
+	actionIfUnwantedFromOwningModule := exprs.Known(resources.IfUnwantedUndecided)
 
 	// If both state and fromConfig are present then we'll start with state
 	// so that the config values can potentially override the state values.
@@ -455,6 +455,11 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 			}
 		}
 
+		// belongsToModule is true if the current fromModule is supplied by the
+		// same module that the object belongs to, regardless of whether the
+		// object is "desired" in that module or not.
+		belongsToModule := fromModule.ModuleInstance.Equal(addr.InstanceAddr.Module)
+
 		ret.PrimaryDeclRange = fromModule.PrimaryDeclRange
 
 		if fromModule.OrphanActionReason != plans.ResourceInstanceChangeNoReason {
@@ -467,22 +472,9 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 			ret.ReplaceOrder = *fromModule.ReplaceOrder
 		}
 
-		// For the DeleteWhenRemoved option in particular we take the _outermost_
-		// setting, so that e.g. a root module can override the setting chosen
-		// by a child module it calls.
-		switch fromModule.Want {
-		case eval.ResourceInstanceObjectWantUnspecified:
-			// If there's no "want" specified then this module's opinion about
-			// the action when unwanted is irrelevant.
-		case eval.ResourceInstanceObjectDesired:
-			// The deepest "desired" wins, though in practice there should be
-			// only one because only the module instance that the resource
-			// belongs to should report it as such.
-			actionIfUnwantedFromDesired = fromModule.ActionIfUnwanted.FromValue
-		case eval.ResourceInstanceObjectUnwanted:
-			// For an explicit "unwanted" declaration, the shallowest
-			// declaration wins so that an ancestor module can override a
-			// decision made inside one of its descendents.
+		if belongsToModule {
+			actionIfUnwantedFromOwningModule = fromModule.ActionIfUnwanted.FromValue
+		} else if fromModule.Want == eval.ResourceInstanceObjectUnwanted {
 			if actionIfUnwantedFromUnwanted.IsKnown() {
 				a, _ := actionIfUnwantedFromUnwanted.Unmark()
 				if a.KnownValue() == resources.IfUnwantedUndecided {
@@ -490,10 +482,6 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 				}
 			}
 			unwanted = true
-		default:
-			// The above cases should be exhaustive for all variants of
-			// [eval.ResourceInstanceObjectWant].
-			panic(fmt.Sprintf("unsupported 'want' %s", fromModule.Want))
 		}
 
 		if fromModule.DeletionInvalid != nil {
@@ -514,12 +502,12 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 
 	// Now we'll finally resolve the ActionIfUnwanted and
 	// NewActionIfUnwanted fields, based on what we learned above.
-	ret.ActionIfUnwanted = resolveActionIfUnwanted(unwanted, actionIfUnwantedFromDesired, actionIfUnwantedFromUnwanted, actionIfUnwantedFromPrior)
+	ret.ActionIfUnwanted = resolveActionIfUnwanted(unwanted, actionIfUnwantedFromOwningModule, actionIfUnwantedFromUnwanted, actionIfUnwantedFromPrior)
 
 	// NewActionIfUnwanted always comes from the "desired" declaration, if any,
 	// because it represents what the state should report on the next round.
 	{
-		fromDesired, marks := actionIfUnwantedFromDesired.Unmark()
+		fromDesired, marks := actionIfUnwantedFromOwningModule.Unmark()
 		action, ok := fromDesired.ValueOk()
 		if ok {
 			if action == resources.IfUnwantedUndecided {
@@ -528,7 +516,7 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 			ret.NewActionIfUnwanted = exprs.Known(action).WithMarks(marks)
 		} else {
 			// unknown, so caller would presumably need to defer planning this
-			ret.NewActionIfUnwanted = actionIfUnwantedFromDesired
+			ret.NewActionIfUnwanted = actionIfUnwantedFromOwningModule
 		}
 	}
 
@@ -548,7 +536,7 @@ func (m *ResourceInstanceObjectMeta) PrimaryDeclRangeHCL() *hcl.Range {
 	return m.PrimaryDeclRange.ToHCL().Ptr()
 }
 
-func resolveActionIfUnwanted(unwanted bool, fromDesired, fromUnwanted exprs.FromValue[resources.ActionIfUnwanted], fromPrior resources.ActionIfUnwanted) exprs.FromValue[resources.ActionIfUnwanted] {
+func resolveActionIfUnwanted(unwanted bool, fromOwningModule, fromUnwanted exprs.FromValue[resources.ActionIfUnwanted], fromPrior resources.ActionIfUnwanted) exprs.FromValue[resources.ActionIfUnwanted] {
 	if unwanted {
 		// When the object is "unwanted" then the configured value (e.g. from
 		// a "removed" block) takes priority, falling back to the state
@@ -573,7 +561,7 @@ func resolveActionIfUnwanted(unwanted bool, fromDesired, fromUnwanted exprs.From
 	} else {
 		// When the object is "wanted" we use "forget" if either the
 		// configuration or prior state choose "forget", and "delete" otherwise.
-		fromConfig, marks := fromDesired.Unmark()
+		fromConfig, marks := fromOwningModule.Unmark()
 		fromConfigAction, ok := fromConfig.ValueOk()
 		if !ok {
 			// An unknown value is preserved exactly as-is so that the caller
@@ -581,7 +569,7 @@ func resolveActionIfUnwanted(unwanted bool, fromDesired, fromUnwanted exprs.From
 			// react accordingly (e.g. by deferring changes for this object
 			// until a subsequent round if it turns out to be unwanted in
 			// this round.)
-			return fromDesired
+			return fromOwningModule
 		}
 		if fromPrior == resources.IfUnwantedForget || fromConfigAction == resources.IfUnwantedForget {
 			return exprs.Known(resources.IfUnwantedForget).WithMarks(marks)
