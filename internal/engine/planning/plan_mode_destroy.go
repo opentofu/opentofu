@@ -59,6 +59,11 @@ func destroyPlan(ctx context.Context, opts *PlanOpts, prevRoundState *states.Sta
 			planCtx:  planCtx,
 			targets:  addrs.MakeSet(opts.Targets...),
 			excludes: addrs.MakeSet(opts.Excludes...),
+
+			// We set this only in destroy mode to make sure we'll match the
+			// slightly-quirky behavior the original runtime had when dealing
+			// with "destroy = false" in destroy mode.
+			ignorePriorStateSkipDestroy: true,
 		},
 	}
 

@@ -547,7 +547,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		// If we've planned a "replace" action but the metadata for this object
 		// says it its "if unwanted" action is forget instead of delete then
 		// we'll plan to do a "forget"-based replace instead.
-		actionIfUnwanted := resolveActionIfUnwanted(true, &meta.IfUnwanted)
+		actionIfUnwanted := resolveActionIfUnwanted(true, &meta.IfUnwanted, p.ignorePriorStateSkipDestroy)
 		if unwantedAction, known := actionIfUnwanted.ValueOk(); known {
 			switch unwantedAction {
 			case resources.IfUnwantedDelete:
@@ -863,7 +863,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	}
 
 	var action plans.Action
-	actionIfUnwanted := resolveActionIfUnwanted(false, &meta.IfUnwanted)
+	actionIfUnwanted := resolveActionIfUnwanted(false, &meta.IfUnwanted, p.ignorePriorStateSkipDestroy)
 	if unwantedAction, known := actionIfUnwanted.ValueOk(); known {
 		switch unwantedAction {
 		case resources.IfUnwantedDelete:
@@ -1262,7 +1262,20 @@ func checkPreventDestroy(ctx context.Context, meta *exec.ResourceInstanceObjectM
 	return nil
 }
 
-func resolveActionIfUnwanted(wanted bool, ifUnwanted *exec.ResourceInstanceObjectIfUnwanted) exprs.FromValue[resources.ActionIfUnwanted] {
+func resolveActionIfUnwanted(wanted bool, ifUnwanted *exec.ResourceInstanceObjectIfUnwanted, ignorePriorState bool) exprs.FromValue[resources.ActionIfUnwanted] {
+	fromPriorState := ifUnwanted.ActionFromPriorState
+	if ignorePriorState {
+		// If we've been asked to ignore the prior state then we'll just
+		// force it to "undecided" here and then let the rest of this logic
+		// run as normal. This special case is to match a historical quirk
+		// of the original runtime which ended up ignoring the prior state
+		// flag in the destroy planning mode due to an implementation detail
+		// where it "refreshed" prior to destroy-mode planning, thereby
+		// forcing the state flag to match the configuration before the decison
+		// actually got made.
+		fromPriorState = resources.IfUnwantedUndecided
+	}
+
 	fromConfig, fromConfigMarks := ifUnwanted.ActionFromConfig.Unmark()
 	fromConfigAction, ok := fromConfig.ValueOk()
 	if !ok {
@@ -1273,7 +1286,7 @@ func resolveActionIfUnwanted(wanted bool, ifUnwanted *exec.ResourceInstanceObjec
 		// this round.)
 		return ifUnwanted.ActionFromConfig
 	}
-	if ifUnwanted.ActionFromPriorState == resources.IfUnwantedForget || fromConfigAction == resources.IfUnwantedForget {
+	if fromPriorState == resources.IfUnwantedForget || fromConfigAction == resources.IfUnwantedForget {
 		return exprs.Known(resources.IfUnwantedForget).WithMarks(fromConfigMarks)
 	}
 	if fromConfigAction != resources.IfUnwantedUndecided {

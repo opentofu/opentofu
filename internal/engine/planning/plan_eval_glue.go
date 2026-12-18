@@ -44,6 +44,20 @@ type planGlue struct {
 
 	allResourcesDeferred bool
 
+	// ignorePriorStateSkipDestroy is an annoying special case we have to match
+	// a quirk of the original runtime where during destroy mode it would
+	// behave as if the "SkipDestroy" flags in the state were being ignored,
+	// effectively just always doing what the configuration said instead.
+	//
+	// This actually occurred because the original runtime inadvertently
+	// overwrote the state flag during the hidden "refresh" that it ran before
+	// creating the main destroy plan, but this current runtime handles that
+	// situation differently and so this flag arranges for us to pretend to
+	// follow the original runtime's behavior in this specific situation only,
+	// so we can narrowly keep this working without reintroducing the same
+	// confusing approach that caused this quirk to exist in the first place.
+	ignorePriorStateSkipDestroy bool
+
 	// rioMetaConfigOnce is used to coalesce and memoize requests to fetch
 	// the configuration-sourced subset of the metadata for a resource instance
 	// object, as an implementation detail of both
