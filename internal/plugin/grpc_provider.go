@@ -953,6 +953,10 @@ func (p *GRPCProvider) MoveResourceState(ctx context.Context, r providers.MoveRe
 	resp.TargetState = state
 	resp.TargetPrivate = protoResp.TargetPrivate
 
+	if protoResp.TargetIdentity != nil && protoResp.TargetIdentity.IdentityData != nil {
+		resp.TargetIdentityBug = true
+	}
+
 	resp.Diagnostics = resp.Diagnostics.Append(validation.WriteOnlyAttributes(resourceSchema.Block, resp.TargetState, r.TargetTypeName))
 
 	return resp

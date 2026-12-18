@@ -9,6 +9,9 @@ SECURITY ADVISORIES:
 - Resolved CVE-2026-88922 and CVE-2026-19585 ([#4920](https://github.com/opentofu/opentofu/issues/4920))
 - Resolved CVE-2026-97053 ([#4958](https://github.com/opentofu/opentofu/issues/4958))
 
+BUG FIXES:
+- Added warning when identities are present in resource moves as they are not yet supported. ([#4921](https://github.com/opentofu/opentofu/pull/4920))
+
 ## 1.13.11
 
 SECURITY ADVISORIES:
