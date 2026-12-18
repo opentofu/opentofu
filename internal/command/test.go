@@ -54,7 +54,7 @@ This command creates real infrastructure and will attempt to clean up the testin
 
 	args := arguments.BindTest(&cmd.CommandLine)
 	cmd.Run = func(meta Meta) int {
-		return TestCommand{meta}.Execute(args, views.NewTest(args.View, meta.View))
+		return TestCommand{meta}.Execute(args, views.NewTest(args.View, meta.View, args.JUnit))
 	}
 
 	return cmd
@@ -265,6 +265,12 @@ func (c TestCommand) Execute(args *arguments.Test, view views.Test) int {
 
 	view.Conclusion(&suite)
 
+	diags = diags.Append(view.WriteJUnit(suite))
+	if diags.HasErrors() {
+		view.Diagnostics(nil, nil, diags)
+		return 1
+	}
+
 	if suite.Status != moduletest.Pass {
 		return 1
 	}
@@ -318,7 +324,6 @@ func (runner *TestSuiteRunner) Start(ctx context.Context) {
 		}
 
 		file := runner.Suite.Files[name]
-
 		fileRunner := &TestFileRunner{
 			Suite: runner,
 			States: map[string]*TestFileState{
@@ -349,6 +354,7 @@ type TestFileState struct {
 func (runner *TestFileRunner) ExecuteTestFile(ctx context.Context, file *moduletest.File) {
 	log.Printf("[TRACE] TestFileRunner: executing test file %s", file.Name)
 
+	file.Started = time.Now().UTC()
 	file.Status = file.Status.Merge(moduletest.Pass)
 	for _, run := range file.Runs {
 		if runner.Suite.Cancelled {
@@ -445,6 +451,8 @@ func (runner *TestFileRunner) ExecuteTestFile(ctx context.Context, file *modulet
 
 func (runner *TestFileRunner) ExecuteTestRun(ctx context.Context, run *moduletest.Run, file *moduletest.File, state *states.State, config *configs.Config) (*states.State, bool) {
 	log.Printf("[TRACE] TestFileRunner: executing run block %s/%s", file.Name, run.Name)
+	started := time.Now()
+	defer func() { run.Duration = time.Since(started) }()
 
 	if runner.Suite.Cancelled {
 		// Don't do anything, just give up and return immediately.
