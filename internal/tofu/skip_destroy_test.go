@@ -1438,10 +1438,16 @@ func TestSkipDestroy_ConfigChange_UpdatesState(t *testing.T) {
 	plan, _ := ctx.Plan(t.Context(), m, state, DefaultPlanOpts)
 	appliedState, _ := ctx.Apply(t.Context(), plan, m, nil)
 
-	SkipExperimental(t, ExperimentalFeatureSkipDestroy)
 	if !appliedState.RootModule().Resources["aws_instance.foo"].Instance(addrs.NoKey).Current.SkipDestroy {
 		t.Fatal("SkipDestroy attribute not set initially")
 	}
+
+	// This currently fails in the second step for the new runtime because it
+	// causes a "no-op" action but yet still expects the SkipDestroy metadata in
+	// the state to get updated. The new runtime only does that during the
+	// ManagedApply operation, which does not appear at all for an object whose
+	// main data isn't changing in the current round.
+	SkipExperimental(t, ExperimentalBugUpdateStateMetaInNoOp)
 
 	// Change config to destroy=true (using "simple" module which has default destroy=true)
 	// and apply. This should remove the attribute.

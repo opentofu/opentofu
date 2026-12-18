@@ -81,6 +81,7 @@ var (
 
 	ExperimentalBugProviderDepsInExecgraph = ExperimentalFlag{"Bug Provider Dependencies Must Compile Into Execgraph", false}
 	ExperimentalBugDataDestroyAndRead      = ExperimentalFlag{"Bug Read Data Resource During Destroy", false}
+	ExperimentalBugUpdateStateMetaInNoOp   = ExperimentalFlag{"Bug Updating State Meta for No-op", false}
 
 	ExperimentalChangeDiagWording     = ExperimentalFlag{"Change Different Diagnostic Wording", false}
 	ExperimentalChangeErrorEarly      = ExperimentalFlag{"Change Detect Error Earlier", false}
