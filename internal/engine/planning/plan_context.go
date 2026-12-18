@@ -68,6 +68,13 @@ type planContext struct {
 	generateConfigPath   string
 
 	driftCausingChanges map[driftMark]struct{}
+
+	// Cache for upgrades and refreshes between destroy plan desired/orphaned
+	// TODO unify the whole resource result object system, this is a mess
+	upgradeCacheMu sync.Mutex
+	upgradeCache   addrs.Map[addrs.AbsResourceInstanceObject, managedProcessResult]
+	refreshCacheMu sync.Mutex
+	refreshCache   addrs.Map[addrs.AbsResourceInstanceObject, managedProcessResult]
 }
 
 func newPlanContext(evalCtx *eval.EvalContext, prevRoundState *states.State, providers plugins.Providers, opts *PlanOpts) *planContext {
@@ -91,6 +98,9 @@ func newPlanContext(evalCtx *eval.EvalContext, prevRoundState *states.State, pro
 		generateConfigPath:   opts.GenerateConfigPath,
 
 		driftCausingChanges: map[driftMark]struct{}{},
+
+		upgradeCache: addrs.MakeMap[addrs.AbsResourceInstanceObject, managedProcessResult](),
+		refreshCache: addrs.MakeMap[addrs.AbsResourceInstanceObject, managedProcessResult](),
 	}
 }
 
@@ -201,7 +211,7 @@ func (p *planContext) managedResourceChangesBetweenUpgradeAndRefresh(ctx context
 		// can differ if the resource moved before refreshing
 		prevRunAddr, ok := movesTo.GetOk(addr)
 		if !ok {
-			prevRunAddr = obj.PrevRoundAddr.InstanceAddr
+			prevRunAddr = obj.UnmovedStateAddr.InstanceAddr
 		}
 
 		// Note: provider addr is provided twice;
@@ -229,7 +239,9 @@ func (p *planContext) managedResourceChangesBetweenUpgradeAndRefresh(ctx context
 		}
 
 		oldVal := obj.UpgradedValue
+		oldIdentity := obj.UpgradedIdentity
 		newVal := obj.RefreshedValue
+		newIdentity := obj.UpgradedIdentity
 
 		if oldVal.RawEquals(newVal) && addr.Equal(prevRunAddr) {
 			// No drift if the two values are semantically equivalent
@@ -256,13 +268,6 @@ func (p *planContext) managedResourceChangesBetweenUpgradeAndRefresh(ctx context
 			action = plans.NoOp
 		}
 
-		/* TODO identity
-		oldObjIdentity := oldIS.Identity
-		var newObjIdentity cty.Value
-		if newObj != nil {
-			newObjIdentity = newIS.Identity
-		}*/
-
 		providerInst := obj.ProviderInst
 		change := &plans.ResourceInstanceChange{
 			Addr:        addr,
@@ -277,11 +282,11 @@ func (p *planContext) managedResourceChangesBetweenUpgradeAndRefresh(ctx context
 				Alias:    providerInst.Config.Config.Alias,
 			},
 			Change: plans.Change{
-				Action: action,
-				Before: oldVal,
-				After:  newVal,
-				//BeforeIdentity: oldObjIdentity,
-				//AfterIdentity:  newObjIdentity,
+				Action:         action,
+				Before:         oldVal,
+				After:          newVal,
+				BeforeIdentity: oldIdentity,
+				AfterIdentity:  newIdentity,
 			},
 		}
 

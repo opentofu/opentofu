@@ -19,7 +19,9 @@ import (
 	"github.com/opentofu/opentofu/internal/configs/hcl2shim"
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/configgraph"
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/evalglue"
+	"github.com/opentofu/opentofu/internal/lang/evalchecks"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
+	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
 
@@ -231,6 +233,48 @@ func newProviderInstanceRefValuer(
 			exprs.EvalableHCLExpression(ref.KeyExpression),
 			keyScope,
 		)
+		instanceKeyValuer = exprs.DerivedValuer(instanceKeyValuer, func(keyVal cty.Value, diags tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
+			if diags.HasErrors() {
+				return keyVal, diags
+			}
+
+			if keyVal.HasMark(marks.Sensitive) {
+				return keyVal, diags.Append(&hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  "Invalid provider instance key",
+					Detail:   "A provider instance key must not be derived from a sensitive value.",
+					Subject:  instanceKeyValuer.ValueSourceRange().ToHCL().Ptr(),
+					Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+				})
+			}
+			if keyVal.HasMark(marks.Ephemeral) {
+				return keyVal, diags.Append(&hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  "Invalid provider instance key",
+					Detail:   "A provider instance key must not be derived from an ephemeral value.",
+					Subject:  instanceKeyValuer.ValueSourceRange().ToHCL().Ptr(),
+					Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+				})
+			}
+			if keyVal.IsNull() {
+				return keyVal, diags.Append(&hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  "Invalid provider instance key",
+					Detail:   "A provider instance key must not be null.",
+					Subject:  instanceKeyValuer.ValueSourceRange().ToHCL().Ptr(),
+				})
+			}
+			if !keyVal.IsKnown() {
+				return keyVal, diags.Append(&hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  "Invalid provider instance key",
+					Detail:   "The provider instance key depends on values that cannot be determined until apply, and so OpenTofu cannot select a provider instance to create a plan for this resource instance.",
+					Subject:  instanceKeyValuer.ValueSourceRange().ToHCL().Ptr(),
+				})
+			}
+
+			return keyVal, diags
+		})
 	}
 
 	return &sidechannelProviderInstanceRefValuer{

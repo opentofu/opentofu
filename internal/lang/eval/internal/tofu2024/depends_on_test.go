@@ -12,12 +12,18 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
 
+	"github.com/opentofu/opentofu/internal/addrs"
+	"github.com/opentofu/opentofu/internal/lang/eval/internal/configgraph"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
 
 func TestCompileDependsOn(t *testing.T) {
+	precious, _ := addrs.ParseAbsResourceInstanceStr("test_resource.precious")
+	preciousMark := configgraph.NewResourceInstanceMark(&configgraph.ResourceInstance{Addr: precious})
+	magic, _ := addrs.ParseAbsResourceInstanceStr("test_resource.magic")
+	magicMark := configgraph.NewResourceInstanceMark(&configgraph.ResourceInstance{Addr: magic})
 	tests := map[string]struct {
 		Input                    []hcl.Traversal
 		MainScope, InstanceScope exprs.Scope
@@ -63,10 +69,10 @@ func TestCompileDependsOn(t *testing.T) {
 			},
 			MainScope: exprs.FlatScopeForTesting(map[string]cty.Value{
 				"local": cty.ObjectVal(map[string]cty.Value{
-					"foo": cty.StringVal("marked").Mark("precious"),
+					"foo": cty.StringVal("marked").Mark(preciousMark),
 				}),
 			}),
-			WantSharedMarks: cty.NewValueMarks("precious"),
+			WantSharedMarks: cty.NewValueMarks(preciousMark),
 			WantSharedDiags: nil,
 		},
 		"references to two marked values and one unmarked": {
@@ -86,12 +92,12 @@ func TestCompileDependsOn(t *testing.T) {
 			},
 			MainScope: exprs.FlatScopeForTesting(map[string]cty.Value{
 				"local": cty.ObjectVal(map[string]cty.Value{
-					"marked1":  cty.StringVal("...").Mark("precious"),
-					"marked2":  cty.StringVal("...").Mark("magic"),
+					"marked1":  cty.StringVal("...").Mark(preciousMark),
+					"marked2":  cty.StringVal("...").Mark(magicMark),
 					"unmarked": cty.StringVal("..."),
 				}),
 			}),
-			WantSharedMarks: cty.NewValueMarks("precious", "magic"),
+			WantSharedMarks: cty.NewValueMarks(preciousMark, magicMark),
 			WantSharedDiags: nil,
 		},
 		"invalid reference": {

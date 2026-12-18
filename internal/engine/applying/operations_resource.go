@@ -131,7 +131,7 @@ func (ops *execOperations) resourceInstanceStateObject(
 	if moreDiags.HasErrors() {
 		return nil, diags
 	}
-	state, err := states.DecodeResourceInstanceObjectFull(src, schema.Block.ImpliedType())
+	state, err := states.DecodeResourceInstanceObjectFull(src, schema.ImpliedType(), schema.ImpliedIdentityType())
 	if err != nil {
 		nounPhrase := "a current object"
 		if deposedKey != states.NotDeposed {

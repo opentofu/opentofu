@@ -51,7 +51,7 @@ func Example_decrypt() {
 	meta.KeyLength = 32
 
 	// Get decryption key from the provider.
-	keys, _, err := keyProvider.Provide(meta)
+	keys, _, _, err := keyProvider.Provide(meta)
 	if err != nil {
 		panic(err)
 	}

@@ -47,7 +47,7 @@ func TestKMSProvider_Simple(t *testing.T) {
 	}
 
 	// Now we can test the provider
-	output, meta, err := provider.Provide(metaIn)
+	output, meta, _, err := provider.Provide(metaIn)
 	if err != nil {
 		t.Fatalf("Error providing keys: %s", err)
 	}
@@ -75,7 +75,7 @@ func TestKMSProvider_Simple(t *testing.T) {
 	t.Log("Continue to meta -> decryption key")
 
 	// Now that we have a encryption key and it's meta, let's get the decryption key
-	output, meta, err = provider.Provide(meta)
+	output, meta, _, err = provider.Provide(meta)
 	if err != nil {
 		t.Fatalf("Error providing keys: %s", err)
 	}
@@ -124,7 +124,7 @@ func TestKMSProvider_EncryptionContextRotation(t *testing.T) {
 		t.Fatalf("Error building provider: %s", err)
 	}
 
-	_, oldMeta, err := oldProvider.Provide(metaIn)
+	_, oldMeta, _, err := oldProvider.Provide(metaIn)
 	if err != nil {
 		t.Fatalf("Error providing keys with old context: %s", err)
 	}
@@ -143,7 +143,7 @@ func TestKMSProvider_EncryptionContextRotation(t *testing.T) {
 		t.Fatalf("Error building provider: %s", err)
 	}
 
-	output, newMeta, err := newProvider.Provide(oldMeta)
+	output, newMeta, _, err := newProvider.Provide(oldMeta)
 	if err != nil {
 		t.Fatalf("Error decrypting with rotated config: %s", err)
 	}

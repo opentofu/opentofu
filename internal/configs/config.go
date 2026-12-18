@@ -1107,7 +1107,7 @@ func (c *Config) transformOverriddenResourcesForTest(run *TestRun, file *TestFil
 
 	return func() {
 		// Reset all the overridden resources.
-		for _, o := range run.OverrideResources {
+		for _, o := range resources {
 			m := c.Root.Descendent(o.TargetParsed.Module.Module())
 			if m == nil {
 				continue

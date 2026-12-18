@@ -108,6 +108,10 @@ type checkSeverity func(addrs.Checkable) tfdiags.Severity
 func ContextWithSeverity(parent context.Context, severity checkSeverity) context.Context {
 	return context.WithValue(parent, severityContextKey, severity)
 }
+func ContextHasSeverity(ctx context.Context) bool {
+	_, ok := ctx.Value(severityContextKey).(checkSeverity)
+	return ok
+}
 func SeverityFromContext(ctx context.Context, checkable addrs.Checkable) tfdiags.Severity {
 	severity, ok := ctx.Value(severityContextKey).(checkSeverity)
 	if !ok {

@@ -18,19 +18,19 @@ type staticKeyProvider struct {
 
 const magic = "Hello world!"
 
-func (p staticKeyProvider) Provide(meta keyprovider.KeyMeta) (keyprovider.Output, keyprovider.KeyMeta, error) {
+func (p staticKeyProvider) Provide(meta keyprovider.KeyMeta) (keyprovider.Output, keyprovider.KeyMeta, bool, error) {
 	// Note: this is a demonstration how you can handle metadata. Using a magic string does not make any sense,
 	// but it illustrates well how you can store and retrieve metadata. We wish we could use generics to
 	// save you the trouble of doing a type assertion, but Go does not have sufficiently advanced enough generics
 	// to do that.
 	if meta == nil {
-		return keyprovider.Output{}, nil, &keyprovider.ErrInvalidMetadata{
+		return keyprovider.Output{}, nil, false, &keyprovider.ErrInvalidMetadata{
 			Message: "bug: nil provided as metadata",
 		}
 	}
 	typedMeta, ok := meta.(*Metadata)
 	if !ok {
-		return keyprovider.Output{}, nil, &keyprovider.ErrInvalidMetadata{
+		return keyprovider.Output{}, nil, false, &keyprovider.ErrInvalidMetadata{
 			Message: fmt.Sprintf("bug: invalid metadata type received: %T", meta),
 		}
 	}
@@ -39,7 +39,7 @@ func (p staticKeyProvider) Provide(meta keyprovider.KeyMeta) (keyprovider.Output
 	if typedMeta.Magic != "" {
 		decryptionKey = p.key
 		if typedMeta.Magic != magic {
-			return keyprovider.Output{}, nil, &keyprovider.ErrInvalidMetadata{
+			return keyprovider.Output{}, nil, false, &keyprovider.ErrInvalidMetadata{
 				Message: fmt.Sprintf("corrupted data received, no or invalid magic string: %s", typedMeta.Magic),
 			}
 		}
@@ -48,5 +48,5 @@ func (p staticKeyProvider) Provide(meta keyprovider.KeyMeta) (keyprovider.Output
 	return keyprovider.Output{
 		EncryptionKey: p.key,
 		DecryptionKey: decryptionKey,
-	}, &Metadata{Magic: magic}, nil
+	}, &Metadata{Magic: magic}, false, nil
 }

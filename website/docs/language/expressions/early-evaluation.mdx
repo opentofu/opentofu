@@ -1,0 +1,39 @@
+---
+description: >-
+  The special additional constraints that apply to expressions that are resolved
+  during the initialization process.
+---
+
+# Early Evaluation
+
+Most expressions in OpenTofu modules are only evaluated in commands run after the working directory has been initialized using `tofu init`, such as in the `tofu validate`, `tofu plan`, and `tofu apply` commands.
+However, there are a small number of contexts where expressions must be evaluated during the initialization process, which is known as _early evaluation_.
+
+Because the initialization process is responsible for obtaining various dependencies needed to fully process the configuration, early evaluation imposes various additional constraints on which language features expressions can use.
+
+The main high-level constraints are:
+
+- [References](./references.mdx) may only use root module input variables, local values derived from them, or child module input variables whose values are derived from them. Built-in metadata symbols such as `path.module` are also allowed.
+
+    In particular, it's not valid to refer to resources or to child module output values.
+
+- [Function Calls](./function-calls.mdx) may only use OpenTofu's built-in functions, and not functions implemented inside provider plugins.
+
+There are some additional details described in the following sections.
+
+## Constant Input Variables
+
+By default, an [input variable](../values/variables.mdx)'s eligibility to be used in an early evaluation context is decided dynamically based on what it refers to:
+- Root module input variables are always eligible.
+- In child modules, an input variable is eligible only if its caller defined it based only on other eligible input variables.
+
+If you are writing a module that relies on a particular input variable being eligible for use in early evaluation, we recommend [declaring that variable as constant](../values/variables.mdx#marking-variable-as-constant) so that OpenTofu will report an error inside the calling `module` block instead of in the implementation of your module when a caller defines the variable in an ineligible way.
+
+## Filesystem Access Functions
+
+Several of OpenTofu's built-in functions allow reading the contents of or metadata about files in the local filesystem.
+
+Because calls in early evaluation expressions can occur before an operator has had a chance to review modules that have been installed from elsewhere, in early evaluation contexts they are restricted to only access files belonging to the same module package as the calling module.
+The typical way to refer to such files is to construct a path whose prefix is `path.module`, whose value is the path of the local directory containing the module's source code.
+
+The root module and any other modules loaded relative to it using [local paths](../modules/sources.mdx#local-paths) are not considered to belong to a remote module package, and so they have full access to the local filesystem. This constraint applies only to modules installed from remote locations by `tofu init`.

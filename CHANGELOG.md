@@ -30,6 +30,7 @@ ENHANCEMENTS:
 - `override_data`/`override_resource` blocks may override non-computed fields in tofu test. ([#4777](https://github.com/opentofu/opentofu/pull/4777))
 - `tofu version` now includes the list of modules and their versions. ([#3270](https://github.com/opentofu/opentofu/issues/3270))
 - Large multiline string diffing in the UI is now much more efficient. ([#4906](https://github.com/opentofu/opentofu/pull/4906))
+- `tofu test` now can run against configurations containing `import` blocks and allows usage of `override_resource` to control what values are generated for the targeted resource ([#4872](https://github.com/opentofu/opentofu/pull/4872))
 
 BUG FIXES:
 
@@ -37,6 +38,7 @@ BUG FIXES:
 - `tofu fmt`: Fixed wrong resolution of paths when the working directory is a symlink; output now shows absolute file paths instead of giving error `Invalid file or directory path`. ([#3879](https://github.com/opentofu/opentofu/issues/3879))
 - OpenTelemetry tracing support now honors the standard OpenTelemetry environment variable `OTEL_RESOURCE_ATTRIBUTES` for specifying arbitrary additional resource attribute values to be added to traces. Previously we only supported `OTEL_SERVICE_NAME` for overriding the `service.name` attribute. ([#4621](https://github.com/opentofu/opentofu/issues/4621))
 - Locals in overridden modules are not evaluated anymore during `tofu test`. ([#4898](https://github.com/opentofu/opentofu/pull/4898))
+- `tofu test` now fails and exits non-zero when resource cleanup fails. ([#4879](https://github.com/opentofu/opentofu/issues/4879))
 
 BREAKING CHANGES:
 

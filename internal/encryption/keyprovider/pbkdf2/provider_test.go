@@ -71,7 +71,7 @@ func TestBadReader(t *testing.T) {
 		t.Fatalf("expected error")
 	}
 
-	if _, _, err := provider.Provide(&Metadata{}); err == nil {
+	if _, _, _, err := provider.Provide(&Metadata{}); err == nil {
 		t.Fatalf("expected error")
 	}
 }
@@ -87,7 +87,7 @@ func TestKeyLength(t *testing.T) {
 			SaltLength:   12,
 		},
 	}
-	keys, _, err := provider.Provide(&Metadata{})
+	keys, _, _, err := provider.Provide(&Metadata{})
 	if err != nil {
 		t.Fatalf("%v", err)
 	}

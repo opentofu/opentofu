@@ -26,8 +26,6 @@ import (
 )
 
 func TestContext2Refresh(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefresh)
-
 	p := testProvider("aws")
 	m := testModule(t, "refresh-basic")
 
@@ -86,8 +84,6 @@ func TestContext2Refresh(t *testing.T) {
 }
 
 func TestContext2Refresh_dynamicAttr(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefresh)
-
 	m := testModule(t, "refresh-dynamic")
 
 	startingState := states.BuildState(func(ss *states.SyncState) {
@@ -163,8 +159,6 @@ func TestContext2Refresh_dynamicAttr(t *testing.T) {
 }
 
 func TestContext2Refresh_dataComputedModuleVar(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefreshOnly, ExperimentalBugDataResource)
-
 	p := testProvider("aws")
 	m := testModule(t, "refresh-data-module-var")
 	p.PlanResourceChangeFn = func(req providers.PlanResourceChangeRequest) (resp providers.PlanResourceChangeResponse) {
@@ -227,8 +221,6 @@ func TestContext2Refresh_dataComputedModuleVar(t *testing.T) {
 }
 
 func TestContext2Refresh_targeted(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget, ExperimentalFeatureRefresh)
-
 	p := testProvider("aws")
 	p.GetProviderSchemaResponse = getProviderSchemaResponseFromProviderSchema(&ProviderSchema{
 		Provider: &configschema.Block{},
@@ -314,8 +306,6 @@ func TestContext2Refresh_targeted(t *testing.T) {
 // Usually that test exists right before the exclude flag test
 
 func TestContext2Refresh_excluded(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget, ExperimentalFeatureRefresh)
-
 	p := testProvider("aws")
 	p.GetProviderSchemaResponse = getProviderSchemaResponseFromProviderSchema(&ProviderSchema{
 		Provider: &configschema.Block{},
@@ -400,8 +390,6 @@ func TestContext2Refresh_excluded(t *testing.T) {
 }
 
 func TestContext2Refresh_targetedCount(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget, ExperimentalFeatureRefresh)
-
 	p := testProvider("aws")
 	p.GetProviderSchemaResponse = getProviderSchemaResponseFromProviderSchema(&ProviderSchema{
 		Provider: &configschema.Block{},
@@ -492,8 +480,6 @@ func TestContext2Refresh_targetedCount(t *testing.T) {
 }
 
 func TestContext2Refresh_excludedCount(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget, ExperimentalFeatureRefresh)
-
 	p := testProvider("aws")
 	p.GetProviderSchemaResponse = getProviderSchemaResponseFromProviderSchema(&ProviderSchema{
 		Provider: &configschema.Block{},
@@ -585,8 +571,6 @@ func TestContext2Refresh_excludedCount(t *testing.T) {
 }
 
 func TestContext2Refresh_targetedCountIndex(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget, ExperimentalFeatureRefresh)
-
 	p := testProvider("aws")
 	p.GetProviderSchemaResponse = getProviderSchemaResponseFromProviderSchema(&ProviderSchema{
 		Provider: &configschema.Block{},
@@ -671,8 +655,6 @@ func TestContext2Refresh_targetedCountIndex(t *testing.T) {
 }
 
 func TestContext2Refresh_excludedCountIndex(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureTarget, ExperimentalFeatureRefresh)
-
 	p := testProvider("aws")
 	p.GetProviderSchemaResponse = getProviderSchemaResponseFromProviderSchema(&ProviderSchema{
 		Provider: &configschema.Block{},
@@ -794,8 +776,6 @@ func TestContext2Refresh_moduleComputedVar(t *testing.T) {
 }
 
 func TestContext2Refresh_delete(t *testing.T) {
-	SkipExperimental(t, ExperimentalBugResourceReadNull)
-
 	p := testProvider("aws")
 	m := testModule(t, "refresh-basic")
 
@@ -849,8 +829,6 @@ func TestContext2Refresh_ignoreUncreated(t *testing.T) {
 }
 
 func TestContext2Refresh_hook(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefresh)
-
 	h := new(MockHook)
 	p := testProvider("aws")
 	m := testModule(t, "refresh-basic")
@@ -915,8 +893,6 @@ func TestContext2Refresh_modules(t *testing.T) {
 	if diags.HasErrors() {
 		t.Fatalf("refresh errors: %s", diags.Err())
 	}
-
-	SkipExperimental(t, ExperimentalFeatureRefresh)
 
 	actual := strings.TrimSpace(s.String())
 	expected := strings.TrimSpace(testContextRefreshModuleStr)
@@ -994,8 +970,6 @@ func TestContext2Refresh_noState(t *testing.T) {
 }
 
 func TestContext2Refresh_output(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefreshOnly)
-
 	p := testProvider("aws")
 	p.PlanResourceChangeFn = testDiffFn
 	p.GetProviderSchemaResponse = getProviderSchemaResponseFromProviderSchema(&ProviderSchema{
@@ -1043,8 +1017,6 @@ func TestContext2Refresh_output(t *testing.T) {
 }
 
 func TestContext2Refresh_outputPartial(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefresh)
-
 	p := testProvider("aws")
 	m := testModule(t, "refresh-output-partial")
 
@@ -1093,8 +1065,6 @@ func TestContext2Refresh_outputPartial(t *testing.T) {
 }
 
 func TestContext2Refresh_stateBasic(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefresh)
-
 	p := testProvider("aws")
 	m := testModule(t, "refresh-basic")
 
@@ -1143,7 +1113,6 @@ func TestContext2Refresh_stateBasic(t *testing.T) {
 }
 
 func TestContext2Refresh_dataCount(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefresh)
 	p := testProvider("test")
 	m := testModule(t, "refresh-data-count")
 
@@ -1236,8 +1205,6 @@ func TestContext2Refresh_dataState(t *testing.T) {
 
 	mod := s.RootModule()
 
-	SkipExperimental(t, ExperimentalFeatureRefresh, ExperimentalBugDataResource)
-
 	newState, err := mod.Resources["data.null_data_source.testing"].Instances[addrs.NoKey].Current.Decode(schema.ImpliedType())
 	if err != nil {
 		t.Fatal(err)
@@ -1249,8 +1216,6 @@ func TestContext2Refresh_dataState(t *testing.T) {
 }
 
 func TestContext2Refresh_dataStateRefData(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefresh, ExperimentalBugDataResource)
-
 	p := testProvider("null")
 	p.GetProviderSchemaResponse = getProviderSchemaResponseFromProviderSchema(&ProviderSchema{
 		Provider: &configschema.Block{},
@@ -1310,8 +1275,6 @@ func TestContext2Refresh_dataStateRefData(t *testing.T) {
 }
 
 func TestContext2Refresh_tainted(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefresh)
-
 	p := testProvider("aws")
 	m := testModule(t, "refresh-basic")
 
@@ -1376,7 +1339,6 @@ func TestContext2Refresh_unknownProvider(t *testing.T) {
 }
 
 func TestContext2Refresh_vars(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefresh)
 	p := testProvider("aws")
 
 	schema := &configschema.Block{
@@ -1933,8 +1895,6 @@ func TestContext2Refresh_dataSourceOrphan(t *testing.T) {
 // the diff output and unexpected behavior with ignore_changes. Make sure
 // refresh fixes these up before storing the state.
 func TestContext2Refresh_reifyNullBlock(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureRefreshOnly)
-
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
 resource "test_resource" "foo" {

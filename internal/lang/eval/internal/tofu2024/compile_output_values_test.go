@@ -14,11 +14,13 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
+	"github.com/opentofu/opentofu/internal/checks"
 	"github.com/opentofu/opentofu/internal/configs"
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/configgraph"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/lang/marks"
+	"github.com/opentofu/opentofu/internal/tfdiags"
 )
 
 func TestCompileModuleInstanceOutputValuesValue(t *testing.T) {
@@ -179,13 +181,14 @@ func TestCompileModuleInstanceOutputValuesValue(t *testing.T) {
 			// is already well-tested elsewhere, and scope binding in particular
 			// is tested in [TestCompileModuleInstanceOutputValues].
 			declScope := exprs.FlatScopeForTesting(nil)
-			gotOutputs := compileModuleInstanceOutputValues(t.Context(), configs, declScope, addrs.RootModuleInstance, nil)
+			gotOutputs := compileModuleInstanceOutputValues(t.Context(), configs, declScope, addrs.RootModuleInstance.Child("foo", addrs.NoKey), nil) // TODO test root vs non root modules
 			gotOutput := gotOutputs[test.Config.Addr()]
 			if gotOutput == nil {
 				t.Fatalf("no compiled version of %s in result", test.Config.Addr())
 			}
 
 			ctx := grapheval.ContextWithNewWorker(t.Context())
+			ctx = checks.ContextWithSeverity(ctx, func(addrs.Checkable) tfdiags.Severity { return tfdiags.Error })
 			ctx = grapheval.ContextWithRequestTracker(ctx, grapheval.NewRequestTracker())
 			gotValue, gotDiags := gotOutput.Value(ctx)
 			if test.WantError != "" {
@@ -262,11 +265,12 @@ func TestCompileModuleInstanceOutputValues(t *testing.T) {
 		}),
 	})
 	moduleInstAddr := addrs.RootModuleInstance.Child("foo", addrs.NoKey)
-	extraMarks := cty.NewValueMarks("extra") // all result values should be annotated with these
+	extraMark := configgraph.NewResourceInstanceMark(nil)
+	extraMarks := cty.NewValueMarks(extraMark) // all result values should be annotated with these
 	wantValues := map[string]cty.Value{
-		"literal":    cty.StringVal("literal value").Mark("extra"),
-		"reference":  cty.StringVal("value of a").Mark("extra"),
-		"depends_on": cty.StringVal("depends_on value").Mark(stubResourceInstMark).Mark("extra"),
+		"literal":    cty.StringVal("literal value").Mark(extraMark),
+		"reference":  cty.StringVal("value of a").Mark(extraMark),
+		"depends_on": cty.StringVal("depends_on value").Mark(stubResourceInstMark).Mark(extraMark),
 	}
 
 	got := compileModuleInstanceOutputValues(t.Context(), configs, declScope, moduleInstAddr, extraMarks)

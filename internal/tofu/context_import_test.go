@@ -306,7 +306,6 @@ func TestContextImport_multiInstanceProviderConfig(t *testing.T) {
 }
 
 func TestContextImport_importResourceWithSensitiveDataSource(t *testing.T) {
-	SkipExperimental(t, ExperimentalBugDataResource, ExperimentalFeatureSensitivity)
 	p := testProvider("aws")
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
@@ -373,9 +372,15 @@ resource "aws_instance" "foo" {
 	}
 
 	actual := strings.TrimSpace(state.String())
-	expected := strings.TrimSpace(testImportResourceWithSensitiveDataSource)
+	var expected string
+	if experimentalRuntimeEnabled() {
+		expected = strings.TrimSpace(testImportResourceWithSensitiveDataSourceFixed)
+	} else {
+		// Current runtime misses a dependency edge during import
+		expected = strings.TrimSpace(testImportResourceWithSensitiveDataSource)
+	}
 	if actual != expected {
-		t.Fatalf("bad: \n%s", actual)
+		t.Errorf("bad: \n%s", actual)
 	}
 
 	obj := state.ResourceInstance(mustResourceInstanceAddr("aws_instance.foo"))
@@ -1321,7 +1326,6 @@ resource "test_resource" "test" {
 }
 
 func TestContextImport_33572(t *testing.T) {
-	SkipExperimental(t, ExperimentalBugDataResource, ExperimentalFeatureChecks)
 	p := testProvider("aws")
 	m := testModule(t, "issue-33572")
 
@@ -1404,6 +1408,19 @@ aws_instance.foo:
   provider = provider["registry.opentofu.org/hashicorp/aws"]
   var = pass
 `
+const testImportResourceWithSensitiveDataSourceFixed = `
+data.aws_sensitive_data_source.source:
+  ID = source_id
+  provider = provider["registry.opentofu.org/hashicorp/aws"]
+  value = pass
+aws_instance.foo:
+  ID = bar
+  provider = provider["registry.opentofu.org/hashicorp/aws"]
+  var = pass
+
+  Dependencies:
+    data.aws_sensitive_data_source.source
+`
 
 const testImportModuleStr = `
 <no state>
@@ -1443,8 +1460,6 @@ aws_instance_thing.foo-1:
 `
 
 func TestContextImport_multiInstanceProviderIdentity(t *testing.T) {
-	SkipExperimental(t, ExperimentalFeatureImport)
-
 	// This test verifies that identity-based import blocks correctly resolve
 	// the provider instance key when the provider uses for_each and also an alias.
 

@@ -15,6 +15,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/opentofu/opentofu/internal/command/workdir"
+	"github.com/opentofu/opentofu/internal/encryption"
+	"github.com/opentofu/opentofu/internal/states/statemgr"
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
@@ -1436,7 +1438,7 @@ func TestTest_MockProviderValidation(t *testing.T) {
 		"test": {"1.0.0"},
 	})
 	defer closePS()
-
+	provider.Provider.ConfigureProviderCalled = true
 	provider.Provider.GetProviderSchemaResponse = &providers.GetProviderSchemaResponse{
 		Provider: providers.Schema{
 			Block: &configschema.Block{
@@ -1835,5 +1837,209 @@ run "override_module_skips_locals" {
 	output := done(t)
 	if code != 0 {
 		t.Fatalf("wrong exit code %d; output:\n%s\nerrors:\n%s", code, output.Stdout(), output.Stderr())
+	}
+}
+
+// This checks that the errored_test.tfstate is written correctly when `tofu test` fails during cleanup.
+// This covers an issue that is mostly visible on the windows machines, where at the time of adding this test,
+// the statemanager that handled errored_test.tfstate didn't close the state file correctly, ending up in an
+// error during cleanup because the file was still opened.
+func TestTest_ErroredTestStateFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Chdir(tmpDir)
+
+	if err := os.WriteFile("main.tf", []byte(`
+resource "terraform_data" "example" {
+  provisioner "local-exec" {
+    when    = destroy
+    command = "exit 1" # To force destroy to fail which will create errors during the cleanup phase of the test command
+  }
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("main.tftest.hcl", []byte(`
+run "fail_on_destroy" {
+  command = apply
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	view, done := testView(t)
+	meta := Meta{
+		WorkingDir: workdir.NewDir("."),
+		View:       view,
+	}
+
+	if initCode := RunCommander(t, InitCommander(), meta, nil); initCode != 0 {
+		initOut := done(t)
+		t.Fatalf("init failed with exit code %d; errors:\n%s", initCode, initOut.Stderr())
+	}
+
+	code := RunCommander(t, TestCommander(), meta, nil)
+	output := done(t)
+	if code == 0 {
+		t.Errorf("expected non-zero exit code when destroy failed, got 0; output:\n%s", output.Stdout())
+	}
+	tfstateFName := "errored_test.tfstate"
+	if !strings.Contains(output.Stderr(), tfstateFName) {
+		t.Errorf("expected output to contain %q, got:\n%s", tfstateFName, output.Stderr())
+	}
+	smgr := statemgr.NewFilesystem(tfstateFName, encryption.StateEncryptionDisabled())
+	if err := smgr.RefreshState(t.Context()); err != nil {
+		t.Fatalf("expected %q refresh to succeed, but it failed: %s", tfstateFName, err)
+	}
+	resAddr := mustAbsResourceAddr("terraform_data.example")
+	if res := smgr.State().Resource(resAddr); res == nil {
+		t.Fatalf("expected for the errored state file to contain %s", resAddr.String())
+	}
+}
+
+func mustAbsResourceAddr(s string) addrs.AbsResource {
+	addr, diags := addrs.ParseAbsResourceStr(s)
+	if diags.HasErrors() {
+		panic(diags.Err())
+	}
+	return addr
+}
+
+func TestTest_DestroyFailureExitsNonZero(t *testing.T) {
+	td := t.TempDir()
+	t.Chdir(td)
+
+	if err := os.WriteFile("main.tf", []byte(`
+resource "terraform_data" "example" {
+  provisioner "local-exec" {
+    when    = destroy
+    command = "exit 1"
+  }
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("main.tftest.hcl", []byte(`
+run "fail_on_destroy" {
+  command = apply
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	view, done := testView(t)
+	meta := Meta{
+		WorkingDir: workdir.NewDir("."),
+		View:       view,
+	}
+
+	if initCode := RunCommander(t, InitCommander(), meta, nil); initCode != 0 {
+		initOut := done(t)
+		t.Fatalf("init failed with exit code %d; errors:\n%s", initCode, initOut.Stderr())
+	}
+
+	code := RunCommander(t, TestCommander(), meta, nil)
+	output := done(t)
+	if code == 0 {
+		t.Fatalf("expected non-zero exit code when destroy fails, got 0; output:\n%s", output.Stdout())
+	}
+	if !strings.Contains(output.Stdout(), "Failure!") {
+		t.Fatalf("expected output to contain \"Failure!\", got:\n%s", output.Stdout())
+	}
+}
+
+func TestTest_MockProviderImport(t *testing.T) {
+	tcs := map[string]struct {
+		expected string
+		code     int
+	}{
+		"mock_provider_without_override_resource": {
+			expected: "1 passed, 0 failed.",
+			code:     0,
+		},
+		"mock_provider_with_mock_provider_override_resource": {
+			expected: "1 passed, 0 failed.",
+			code:     0,
+		},
+		"mock_provider_run_override_takes_precedence": {
+			expected: "1 passed, 0 failed.",
+			code:     0,
+		},
+		"mock_provider_override_indexed_resource": {
+			expected: "2 passed, 0 failed.",
+			code:     0,
+		},
+	}
+
+	providerSource, closePS := newMockProviderSource(t, map[string][]string{
+		"test": {"1.0.0"},
+	})
+	defer closePS()
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			td := t.TempDir()
+			testCopyDir(t, testFixturePath(path.Join("test", name)), td)
+			t.Chdir(td)
+
+			provider := testing_command.NewProvider(nil)
+			provider.Provider.GetProviderSchemaResponse = &providers.GetProviderSchemaResponse{
+				Provider: providers.Schema{Block: &configschema.Block{}},
+				ResourceTypes: map[string]providers.Schema{
+					"test_resource": {
+						Block: &configschema.Block{
+							Attributes: map[string]*configschema.Attribute{
+								"id": {
+									Type:     cty.String,
+									Computed: true,
+								},
+								"value": {
+									Type:     cty.String,
+									Optional: true,
+								},
+								"computed_value": {
+									Type:     cty.String,
+									Computed: true,
+								},
+							},
+						},
+					},
+				},
+			}
+			provider.Provider.ConfigureProviderCalled = true
+			provider.Provider.ImportResourceStateResponse = &providers.ImportResourceStateResponse{
+				ImportedResources: []providers.ImportedResource{
+					{
+						TypeName: "test_resource",
+						State: cty.ObjectVal(map[string]cty.Value{
+							"id":             cty.StringVal("existing-id"),
+							"value":          cty.StringVal("from-import"),
+							"computed_value": cty.StringVal("from-provider-import"),
+						}),
+					},
+				},
+			}
+
+			view, done := testView(t)
+			meta := Meta{
+				WorkingDir:       workdir.NewDir("."),
+				testingOverrides: metaOverridesForProvider(provider.Provider),
+				View:             view,
+				ProviderSource:   providerSource,
+			}
+
+			code := RunCommander(t, TestCommander(), meta, nil)
+			output := done(t)
+
+			if code != tc.code {
+				t.Errorf("expected status code %d but got %d", tc.code, code)
+			}
+			if !strings.Contains(output.Stdout(), tc.expected) {
+				t.Errorf("output didn't contain expected string \"%s\":\n\n%s\n", tc.expected, output.All())
+			}
+
+			if provider.ResourceCount() > 0 {
+				t.Errorf("should have deleted all resources on completion but left %v\n", provider.ResourceString())
+			}
+		})
 	}
 }

@@ -7,6 +7,7 @@ package lang
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/hashicorp/hcl/v2/ext/tryfunc"
 	"github.com/hashicorp/hcl/v2/ext/typeexpr"
@@ -31,7 +32,7 @@ var impureFunctions = []string{
 func (s *Scope) Functions() map[string]function.Function {
 	s.funcsLock.Lock()
 	if s.funcs == nil {
-		s.funcs = makeBaseFunctionTable(s.BaseDir, new(s.SymbolTable.TypeContext()))
+		s.funcs = makeBaseFunctionTable(s.BaseDir, s.FilesystemRoot, new(s.SymbolTable.TypeContext()))
 		if s.ConsoleMode {
 			// The type function is only available in OpenTofu console.
 			s.funcs["type"] = funcs.TypeFunc
@@ -105,7 +106,13 @@ func (s *Scope) experimentalFunction(experiment experiments.Experiment, fn funct
 // This function intentionally always returns a fresh map on each call because the
 // caller is expected to modify it further before storing it as part of a
 // particular [Scope], based on the unique settings of that scope.
-func makeBaseFunctionTable(baseDir string, typeCtx *typeexpr.TypeContext) map[string]function.Function {
+//
+// The given baseDir and fsRoot together affect the behavior of the various
+// filesystem-access functions. baseDir specifies the path that any relative
+// paths are resolved against. fsRoot, if non-nil, means that the functions can
+// only access files beneath that root. A nil fsRoot permits access to the entire
+// local filesystem.
+func makeBaseFunctionTable(baseDir string, fsRoot *os.Root, typeCtx *typeexpr.TypeContext) map[string]function.Function {
 	// Some of our functions are just directly the cty stdlib functions.
 	// Others are implemented in the subdirectory "funcs" here in this
 	// repository. New functions should generally start out their lives
@@ -159,16 +166,6 @@ func makeBaseFunctionTable(baseDir string, typeCtx *typeexpr.TypeContext) map[st
 		"endswith":            funcs.EndsWithFunc,
 		"ephemeralasnull":     funcs.EphemeralAsNullFunc,
 		"chunklist":           stdlib.ChunklistFunc,
-		"file":                funcs.MakeFileFunc(baseDir, false),
-		"fileexists":          funcs.MakeFileExistsFunc(baseDir),
-		"fileset":             funcs.MakeFileSetFunc(baseDir),
-		"filebase64":          funcs.MakeFileFunc(baseDir, true),
-		"filebase64sha256":    funcs.MakeFileBase64Sha256Func(baseDir),
-		"filebase64sha512":    funcs.MakeFileBase64Sha512Func(baseDir),
-		"filemd5":             funcs.MakeFileMd5Func(baseDir),
-		"filesha1":            funcs.MakeFileSha1Func(baseDir),
-		"filesha256":          funcs.MakeFileSha256Func(baseDir),
-		"filesha512":          funcs.MakeFileSha512Func(baseDir),
 		"flatten":             stdlib.FlattenFunc,
 		"floor":               stdlib.FloorFunc,
 		"format":              stdlib.FormatFunc,
@@ -247,13 +244,29 @@ func makeBaseFunctionTable(baseDir string, typeCtx *typeexpr.TypeContext) map[st
 		"yamldecode":          ctyyaml.YAMLDecodeFunc,
 		"yamlencode":          ctyyaml.YAMLEncodeFunc,
 		"zipmap":              stdlib.ZipmapFunc,
+
+		// All of the filesystem-accessing functions must take the optional
+		// fsRoot object and respect it whenever it's non-nil. All functions
+		// with this characteristic must also be included in the test function
+		// TestFilesystemFuncsConstrainedToRoot to verify that they do indeed
+		// respect the root constraint in some way.
+		"file":             funcs.MakeFileFunc(baseDir, fsRoot, false),
+		"fileexists":       funcs.MakeFileExistsFunc(baseDir, fsRoot),
+		"fileset":          funcs.MakeFileSetFunc(baseDir, fsRoot),
+		"filebase64":       funcs.MakeFileFunc(baseDir, fsRoot, true),
+		"filebase64sha256": funcs.MakeFileBase64Sha256Func(baseDir, fsRoot),
+		"filebase64sha512": funcs.MakeFileBase64Sha512Func(baseDir, fsRoot),
+		"filemd5":          funcs.MakeFileMd5Func(baseDir, fsRoot),
+		"filesha1":         funcs.MakeFileSha1Func(baseDir, fsRoot),
+		"filesha256":       funcs.MakeFileSha256Func(baseDir, fsRoot),
+		"filesha512":       funcs.MakeFileSha512Func(baseDir, fsRoot),
 	}
 
 	ret["templatefile"] = funcs.MakeTemplateFileFunc(baseDir, func() map[string]function.Function {
 		// The templatefile function prevents recursive calls to itself
 		// by copying this map and overwriting the "templatefile" entry.
 		return ret
-	})
+	}, fsRoot)
 
 	// Registers "templatestring" function in function map.
 	ret["templatestring"] = funcs.MakeTemplateStringFunc(baseDir, func() map[string]function.Function {

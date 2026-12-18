@@ -12,7 +12,6 @@ import (
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 	"github.com/zclconf/go-cty/cty"
-	ctyjson "github.com/zclconf/go-cty/cty/json"
 )
 
 // ValueWithPrivate is a [cty.Value] associated with an arbitrary "private"
@@ -59,37 +58,4 @@ func (rt *ManagedResourceType) TestValueConformance(ctx context.Context, value c
 		}
 	}
 	return diags
-}
-
-type EncodedValue struct {
-	SchemaVersion uint64
-	ValueJSON     []byte
-}
-
-func (rt *ManagedResourceType) EncodeValue(ctx context.Context, value cty.Value, dispAddr addrs.AbsResourceInstanceObject) (*EncodedValue, tfdiags.Diagnostics) {
-	var diags tfdiags.Diagnostics
-
-	schema, moreDiags := rt.LoadSchema(ctx)
-	diags = diags.Append(moreDiags)
-	if diags.HasErrors() {
-		return nil, diags
-	}
-
-	// TODO marks handling
-	valueUnmarked, _ := value.UnmarkDeep()
-
-	src, err := ctyjson.Marshal(valueUnmarked, schema.Block.ImpliedType())
-	if err != nil {
-		// We just checked for type conformance above, so getting into this
-		// codepath is probably a bug.
-		diags = diags.Append(tfdiags.Sourceless(
-			tfdiags.Error,
-			"Failed to encode result of resource state transformation",
-			fmt.Sprintf("Failed to encode state for %s after resource schema upgrade: %s.", dispAddr, tfdiags.FormatError(err)),
-		))
-	}
-	return &EncodedValue{
-		SchemaVersion: uint64(schema.Version),
-		ValueJSON:     src,
-	}, diags
 }

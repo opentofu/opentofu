@@ -217,6 +217,16 @@ type Schema struct {
 	IdentitySchema        *configschema.Object
 }
 
+func (s *Schema) ImpliedType() cty.Type {
+	return s.Block.ImpliedType()
+}
+func (s *Schema) ImpliedIdentityType() cty.Type {
+	if s.IdentitySchema != nil {
+		return s.IdentitySchema.ImpliedType()
+	}
+	return cty.NilType
+}
+
 // ServerCapabilities allows providers to communicate extra information
 // regarding supported protocol features. This is used to indicate availability
 // of certain forward-compatible changes which may be optional in a major

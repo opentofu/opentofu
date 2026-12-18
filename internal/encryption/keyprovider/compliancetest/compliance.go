@@ -162,7 +162,7 @@ func complianceTestProvide[TDescriptor keyprovider.Descriptor, TConfig keyprovid
 			compliancetest.Skip(t, "The key provider does not have metadata (no metadata returned from Build()).")
 			return
 		}
-		_, _, err := keyProvider.Provide(nil)
+		_, _, _, err := keyProvider.Provide(nil)
 		if err == nil {
 			compliancetest.Fail(t, "Provide() did not return no error when provided with nil metadata.")
 		} else {
@@ -181,7 +181,7 @@ func complianceTestProvide[TDescriptor keyprovider.Descriptor, TConfig keyprovid
 			compliancetest.Skip(t, "The key provider does not have metadata (no metadata returned from Build()).")
 			return
 		}
-		_, _, err := keyProvider.Provide(&struct{}{})
+		_, _, _, err := keyProvider.Provide(&struct{}{})
 		if err == nil {
 			compliancetest.Fail(t, "Provide() did not return no error when provided with an incorrect metadata type.")
 		} else {
@@ -205,7 +205,7 @@ func complianceTestRoundTrip[TDescriptor keyprovider.Descriptor, TConfig keyprov
 	cfg TestConfiguration[TDescriptor, TConfig, TMeta, TKeyProvider],
 ) {
 	keyProvider, inMeta := complianceTestBuildConfigAndValidate[TKeyProvider, TMeta](t, keyProviderConfig, true)
-	output, outMeta, err := keyProvider.Provide(inMeta)
+	output, outMeta, _, err := keyProvider.Provide(inMeta)
 	if err != nil {
 		compliancetest.Fail(t, "Provide() failed (%v).", err)
 	} else {
@@ -233,7 +233,7 @@ func complianceTestRoundTrip[TDescriptor keyprovider.Descriptor, TConfig keyprov
 		compliancetest.Log(t, "JSON-unmarshalling meta succeeded.")
 	}
 
-	output2, outMeta2, err := keyProvider2.Provide(inMeta2)
+	output2, outMeta2, _, err := keyProvider2.Provide(inMeta2)
 	if err != nil {
 		compliancetest.Fail(t, "Provide() on the subsequent run failed (%v).", err)
 	} else {
@@ -509,7 +509,7 @@ func complianceTestMetadataTestCase[TConfig keyprovider.Config, TKeyProvider key
 ) {
 	keyProvider, _ := complianceTestBuildConfigAndValidate[TKeyProvider, TMeta](t, tc.ValidConfig, true)
 
-	output, _, err := keyProvider.Provide(tc.Meta)
+	output, _, _, err := keyProvider.Provide(tc.Meta)
 	if tc.IsPresent {
 		// This test case means that the input metadata should be considered present, so it's either an error or a
 		// decryption key.

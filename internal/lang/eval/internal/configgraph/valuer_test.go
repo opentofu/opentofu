@@ -12,6 +12,8 @@ import (
 	"github.com/zclconf/go-cty-debug/ctydebug"
 	"github.com/zclconf/go-cty/cty"
 
+	"github.com/opentofu/opentofu/internal/addrs"
+	"github.com/opentofu/opentofu/internal/checks"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/tfdiags"
@@ -35,6 +37,7 @@ func testValuer[T exprs.Valuer](t *testing.T, tests map[string]valuerTest[T]) {
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			ctx := grapheval.ContextWithNewWorker(t.Context())
+			ctx = checks.ContextWithSeverity(ctx, func(addrs.Checkable) tfdiags.Severity { return tfdiags.Error })
 			ctx = grapheval.ContextWithRequestTracker(ctx, grapheval.NewRequestTracker())
 			gotValue, gotDiags := test.object.Value(ctx)
 

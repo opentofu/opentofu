@@ -428,6 +428,14 @@ aws_instance.foo:
   value = 2
 `
 
+const testTofuApplyCancelNewRuntimeStr = `
+aws_instance.foo: (tainted)
+  ID = foo
+  provider = provider["registry.opentofu.org/hashicorp/aws"]
+  type = aws_instance
+  value = 2
+`
+
 const testTofuApplyComputeStr = `
 aws_instance.bar:
   ID = foo

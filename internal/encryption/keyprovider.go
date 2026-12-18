@@ -114,24 +114,28 @@ func filterKeyProviderReferences(cfg *config.EncryptionConfig, deps []hcl.Traver
 
 // setupKeyProviders sets up the key providers for encryption. It returns a list of diagnostics if any of the key providers
 // are invalid.
-func setupKeyProviders(ctx context.Context, enc *config.EncryptionConfig, cfgs []config.KeyProviderConfig, meta keyProviderMetadata, reg registry.Registry, staticEval *configs.StaticEvaluator) (*hcl.EvalContext, hcl.Diagnostics) {
+func setupKeyProviders(ctx context.Context, enc *config.EncryptionConfig, cfgs []config.KeyProviderConfig, meta keyProviderMetadata, reg registry.Registry, staticEval *configs.StaticEvaluator) (*hcl.EvalContext, bool, hcl.Diagnostics) {
 	var diags hcl.Diagnostics
 
 	kpData := make(valueMap)
+	needsMigration := false
 
 	for _, keyProviderConfig := range cfgs {
-		diags = diags.Extend(setupKeyProvider(ctx, enc, keyProviderConfig, kpData, nil, meta, reg, staticEval))
+		kpMigration, kpDiags := setupKeyProvider(ctx, enc, keyProviderConfig, kpData, nil, meta, reg, staticEval)
+		needsMigration = needsMigration || kpMigration
+		diags = diags.Extend(kpDiags)
 	}
 
-	return kpData.hclEvalContext("key_provider"), diags
+	return kpData.hclEvalContext("key_provider"), needsMigration, diags
 }
 
-func setupKeyProvider(ctx context.Context, enc *config.EncryptionConfig, cfg config.KeyProviderConfig, kpData valueMap, stack []config.KeyProviderConfig, meta keyProviderMetadata, reg registry.Registry, staticEval *configs.StaticEvaluator) hcl.Diagnostics {
+func setupKeyProvider(ctx context.Context, enc *config.EncryptionConfig, cfg config.KeyProviderConfig, kpData valueMap, stack []config.KeyProviderConfig, meta keyProviderMetadata, reg registry.Registry, staticEval *configs.StaticEvaluator) (bool, hcl.Diagnostics) {
+	needsMigration := false
 	// Check if we have already setup this Descriptor (due to dependency loading)
 	// if we've already setup this key provider, then we don't need to do it again
 	// and we can return early
 	if kpData.has(cfg.Type, cfg.Name) {
-		return nil
+		return needsMigration, nil
 	}
 
 	// Mark this key provider as partially handled.  This value will be replaced below once it is actually known.
@@ -147,7 +151,7 @@ func setupKeyProvider(ctx context.Context, enc *config.EncryptionConfig, cfg con
 			addr, diags := keyprovider.NewAddr(cfg.Type, cfg.Name)
 			stackAddrs, diag := keyProvidersStack(append(stack, cfg))
 			diags = diags.Extend(diag)
-			return diags.Append(&hcl.Diagnostic{
+			return needsMigration, diags.Append(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Circular reference detected",
 				Detail:   fmt.Sprintf("Cannot load %s due to circular reference between key providers. Stack trace %s", addr, strings.Join(stackAddrs, " -> ")),
@@ -159,7 +163,7 @@ func setupKeyProvider(ctx context.Context, enc *config.EncryptionConfig, cfg con
 	// Pull the meta key out for error messages and meta storage
 	tmpMetaKey, diags := cfg.Addr()
 	if diags.HasErrors() {
-		return diags
+		return needsMigration, diags
 	}
 	metaKey := keyprovider.MetaStorageKey(tmpMetaKey)
 	if cfg.EncryptedMetadataAlias != "" {
@@ -171,13 +175,13 @@ func setupKeyProvider(ctx context.Context, enc *config.EncryptionConfig, cfg con
 	keyProviderDescriptor, err := reg.GetKeyProviderDescriptor(id)
 	if err != nil {
 		if errors.Is(err, &registry.KeyProviderNotFoundError{}) {
-			return diags.Append(&hcl.Diagnostic{
+			return needsMigration, diags.Append(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Unknown key_provider type",
 				Detail:   fmt.Sprintf("Can not find %q", cfg.Type),
 			})
 		}
-		return diags.Append(&hcl.Diagnostic{
+		return needsMigration, diags.Append(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  fmt.Sprintf("Error fetching key_provider %q", cfg.Type),
 			Detail:   err.Error(),
@@ -192,22 +196,24 @@ func setupKeyProvider(ctx context.Context, enc *config.EncryptionConfig, cfg con
 	deps, varDiags := locateKeyProviderDeps(cfg, keyProviderConfig)
 	diags = diags.Extend(varDiags)
 	if diags.HasErrors() {
-		return diags
+		return needsMigration, diags
 	}
 
 	// Filter between dependent key providers and static references
 	kpConfigs, refs, filterDiags := filterKeyProviderReferences(enc, deps)
 	diags = diags.Extend(filterDiags)
 	if diags.HasErrors() {
-		return diags
+		return needsMigration, diags
 	}
 
 	// Ensure all key provider dependencies have been initialized
 	for _, kp := range kpConfigs {
-		diags = diags.Extend(setupKeyProvider(ctx, enc, kp, kpData, stack, meta, reg, staticEval))
+		kpMigration, kpDiags := setupKeyProvider(ctx, enc, kp, kpData, stack, meta, reg, staticEval)
+		needsMigration = needsMigration || kpMigration
+		diags = diags.Extend(kpDiags)
 	}
 	if diags.HasErrors() {
-		return diags
+		return needsMigration, diags
 	}
 
 	evalCtx, evalDiags := staticEval.EvalContextWithParent(ctx, kpData.hclEvalContext("key_provider"), configs.StaticIdentifier{
@@ -217,7 +223,7 @@ func setupKeyProvider(ctx context.Context, enc *config.EncryptionConfig, cfg con
 	}, refs)
 	diags = diags.Extend(evalDiags)
 	if diags.HasErrors() {
-		return diags
+		return needsMigration, diags
 	}
 
 	// gohcl does not handle marks, we need to remove the sensitive and ephemeral marks from any input variables
@@ -232,13 +238,13 @@ func setupKeyProvider(ctx context.Context, enc *config.EncryptionConfig, cfg con
 	decodeDiags := decodeConfig(cfg, evalCtx, keyProviderConfig)
 	diags = diags.Extend(decodeDiags)
 	if diags.HasErrors() {
-		return diags
+		return needsMigration, diags
 	}
 
 	// Build the Key Provider from the configuration
 	keyProvider, keyMetaIn, err := keyProviderConfig.Build()
 	if err != nil {
-		return diags.Append(&hcl.Diagnostic{
+		return needsMigration, diags.Append(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Unable to build encryption key data",
 			Detail:   fmt.Sprintf("%s failed with error: %s", metaKey, err.Error()),
@@ -249,7 +255,7 @@ func setupKeyProvider(ctx context.Context, enc *config.EncryptionConfig, cfg con
 	if meta, ok := meta.input[metaKey]; ok {
 		err := json.Unmarshal(meta, keyMetaIn)
 		if err != nil {
-			return diags.Append(&hcl.Diagnostic{
+			return needsMigration, diags.Append(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Unable to decode encrypted metadata (did you change your encryption config?)",
 				Detail:   fmt.Sprintf("metadata decoder for %s failed with error: %s", metaKey, err.Error()),
@@ -257,9 +263,10 @@ func setupKeyProvider(ctx context.Context, enc *config.EncryptionConfig, cfg con
 		}
 	}
 
-	output, keyMetaOut, err := keyProvider.Provide(keyMetaIn)
+	output, keyMetaOut, keyMigration, err := keyProvider.Provide(keyMetaIn)
+	needsMigration = needsMigration || keyMigration
 	if err != nil {
-		return diags.Append(&hcl.Diagnostic{
+		return needsMigration, diags.Append(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Unable to fetch encryption key data",
 			Detail:   fmt.Sprintf("%s failed with error: %s", metaKey, err.Error()),
@@ -268,7 +275,7 @@ func setupKeyProvider(ctx context.Context, enc *config.EncryptionConfig, cfg con
 
 	if keyMetaOut != nil {
 		if _, ok := meta.output[metaKey]; ok {
-			return diags.Append(&hcl.Diagnostic{
+			return needsMigration, diags.Append(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Duplicate metadata key",
 				Detail:   fmt.Sprintf("The metadata key %s is duplicated across multiple key providers for the same method; use the encrypted_metadata_alias option to specify unique metadata keys for each key provider in an encryption method", metaKey),
@@ -277,7 +284,7 @@ func setupKeyProvider(ctx context.Context, enc *config.EncryptionConfig, cfg con
 		meta.output[metaKey], err = json.Marshal(keyMetaOut)
 
 		if err != nil {
-			return diags.Append(&hcl.Diagnostic{
+			return needsMigration, diags.Append(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Unable to encode encrypted metadata",
 				Detail:   fmt.Sprintf("The metadata encoder for %s failed with error: %s", metaKey, err.Error()),
@@ -287,7 +294,7 @@ func setupKeyProvider(ctx context.Context, enc *config.EncryptionConfig, cfg con
 
 	kpData.set(cfg.Type, cfg.Name, output.Cty())
 
-	return nil
+	return needsMigration, nil
 
 }
 

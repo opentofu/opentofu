@@ -14,8 +14,10 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
+	"github.com/opentofu/opentofu/internal/engine/contextstop"
 	"github.com/opentofu/opentofu/internal/engine/internal/exec"
 	"github.com/opentofu/opentofu/internal/lang/eval"
+	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/resources"
 	"github.com/opentofu/opentofu/internal/states"
@@ -132,26 +134,33 @@ func (ops *execOperations) ManagedFinalPlan(
 	providerAddr := providerConfigAddr.Config.Config.Provider
 	resourceType := resources.NewManagedResourceType(providerAddr, resourceTypeName, providerClient)
 
-	var desiredVal, currentVal cty.Value
+	var desiredVal, currentVal, currentIdentity cty.Value
 	var currentPrivate []byte
+	var ignoreChangesPaths []cty.Path
 	if desired != nil {
 		desiredVal, moreDiags = ops.resourceDependenciesMissingCheck("resource", instAddr.String(), desired.ConfigVal)
 		diags = diags.Append(moreDiags)
 		if moreDiags.HasErrors() {
 			return nil, diags
 		}
+		ignoreChangesPaths = desired.IgnoreChangesPaths
 	}
 	if prior != nil {
 		currentVal = prior.State.Value
 		currentPrivate = prior.State.Private
+		currentIdentity = prior.State.Identity
 	}
 
 	resp, moreDiags := resourceType.PlanChanges(ctx, &resources.ManagedResourcePlanRequest{
-		Current: resources.ValueWithPrivate{
-			Value:   currentVal,
-			Private: currentPrivate,
+		Current: resources.ManagedResourceStateWithIdentity{
+			ValueWithPrivate: resources.ValueWithPrivate{
+				Value:   currentVal,
+				Private: currentPrivate,
+			},
+			Identity: currentIdentity,
 		},
-		DesiredValue: desiredVal,
+		DesiredValue:       desiredVal,
+		IgnoreChangesPaths: ignoreChangesPaths,
 	}, objAddr)
 	diags = diags.Append(moreDiags)
 	if moreDiags.HasErrors() {
@@ -175,6 +184,7 @@ func (ops *execOperations) ManagedFinalPlan(
 		PriorStateVal:             resp.Current.Value,
 		ConfigVal:                 resp.DesiredValue,
 		PlannedVal:                resp.Planned.Value,
+		PlannedIdentity:           resp.Planned.Identity,
 		ProvisionersBefore:        provisionersBefore,
 		ProvisionersAfter:         provisionersAfter,
 		ProviderInstance:          providerConfigAddr,
@@ -352,7 +362,7 @@ func (ops *execOperations) ManagedApply(
 	// them to the result.
 	priorValUnmarked, _ := plan.PriorStateVal.UnmarkDeep()
 	configValUnmarked, _ := plan.ConfigVal.UnmarkDeep()
-	plannedValUnmarked, _ := plan.PlannedVal.UnmarkDeep()
+	plannedValUnmarked, plannedPaths := plan.PlannedVal.UnmarkDeepWithPaths()
 
 	// Some provider client implementations can't tolerate the values being
 	// completely nil, so we'll substitute null values to avoid crashes.
@@ -365,6 +375,8 @@ func (ops *execOperations) ManagedApply(
 	if plannedValUnmarked == cty.NilVal {
 		plannedValUnmarked = cty.NullVal(schema.Block.ImpliedType())
 	}
+
+	// TODO if action == Update && Prior == Planned && priorMarks != plannedMarks { Update marks and don't bother the provider }
 
 	providerClient, moreDiags := ops.configOracle.ProviderInstance(ctx, providerConfigAddr)
 	diags = diags.Append(moreDiags)
@@ -384,15 +396,20 @@ func (ops *execOperations) ManagedApply(
 		}
 		log.Printf("[TRACE] apply phase: ManagedApply %s pre-apply provisioners finished", plan.Addr)
 	}
+	diags = diags.Append(contextstop.CheckStop(ctx))
+	if diags.HasErrors() {
+		return nil, diags
+	}
 
 	resp := providerClient.ApplyResourceChange(ctx, providers.ApplyResourceChangeRequest{
-		TypeName:       plan.ResourceType,
-		PriorState:     priorValUnmarked,
-		Config:         configValUnmarked,
-		PlannedState:   plannedValUnmarked,
-		PlannedPrivate: plan.ProviderPrivate,
+		TypeName:        plan.ResourceType,
+		PriorState:      priorValUnmarked,
+		Config:          configValUnmarked,
+		PlannedState:    plannedValUnmarked,
+		PlannedIdentity: plan.PlannedIdentity,
+		PlannedPrivate:  plan.ProviderPrivate,
 	})
-	diags = diags.Append(resp.Diagnostics)
+	diags = diags.Append(resp.Diagnostics, contextstop.CheckStop(ctx))
 	if resp.NewState == cty.NilVal {
 		if !plan.PlannedVal.IsNull() && !diags.HasErrors() {
 			diags = diags.Append(tfdiags.Sourceless(
@@ -498,9 +515,15 @@ func (ops *execOperations) ManagedApply(
 			}
 		}
 
+		newVal := resp.NewState
+		newVal = newVal.MarkWithPaths(marks.CombinePathValueMarks(
+			states.FilterEncodableMarks(plannedPaths),
+			schema.Block.ValueMarks(newVal, nil, nil),
+		))
+
 		state = &states.ResourceInstanceObjectFull{
 			Status:               status,
-			Value:                resp.NewState,
+			Value:                newVal,
 			Private:              resp.Private,
 			ProviderInstanceAddr: providerConfigAddr,
 			ResourceType:         plan.ResourceType,
@@ -514,6 +537,11 @@ func (ops *execOperations) ManagedApply(
 			// populate CreateBeforeDestroy here.
 		}
 
+		if resp.NewIdentity != cty.NilVal && !resp.NewIdentity.IsNull() {
+			state.Identity = resp.NewIdentity
+			state.IdentitySchemaVersion = new(uint64(schema.IdentitySchemaVersion))
+		}
+
 		// Legacy: This translates abs resource instances to config resources
 		configDeps := addrs.MakeSet[addrs.ConfigResource]()
 		for inst := range plan.RequiredResourceInstances.All() {
@@ -524,7 +552,7 @@ func (ops *execOperations) ManagedApply(
 		// Modern: Precise dependencies
 		state.Dependencies = slices.Collect(plan.RequiredResourceInstances.All())
 
-		stateSrc, err := states.EncodeResourceInstanceObjectFull(state, schema.Block.ImpliedType())
+		stateSrc, err := states.EncodeResourceInstanceObjectFull(state, schema.ImpliedType(), schema.ImpliedIdentityType())
 		if err != nil {
 			// This is a worst-case scenario where we've successfully changed
 			// something but we can't represent what changed in the state for some
@@ -689,43 +717,4 @@ func (ops *execOperations) ManagedAlreadyDeposed(
 	// objects rather than "current" objects. Therefore we'll share most of the
 	// implementation between these two.
 	return ops.resourceInstanceStateObject(ctx, instAddr, deposedKey)
-}
-
-// ManagedChangeAddr implements [exec.Operations].
-func (ops *execOperations) ManagedChangeAddr(
-	ctx context.Context,
-	currentObj *exec.ResourceInstanceObject,
-	newAddr addrs.AbsResourceInstance,
-) (*exec.ResourceInstanceObject, tfdiags.Diagnostics) {
-	var diags tfdiags.Diagnostics
-	if currentObj == nil {
-		log.Println("[TRACE] apply phase: ManagedChangeAddr with nil object (ignored)")
-		return nil, diags
-	}
-	log.Printf("[TRACE] apply phase: ManagedChangeAddr from %s to %s", currentObj.Addr, newAddr)
-
-	// Only "current" objects are expected to move between addresses in this
-	// way, because the only reasonable thing to do with a deposed object is
-	// to destroy it.
-	if currentObj.Addr.IsDeposed() {
-		diags = diags.Append(fmt.Errorf(
-			"can't move %s to %s; this is a bug in OpenTofu",
-			currentObj.Addr, newAddr,
-		))
-		return nil, diags
-	}
-
-	moved, err := ops.workingState.MaybeMoveResourceInstance(currentObj.Addr.InstanceAddr, newAddr)
-	diags = diags.Append(err)
-	if !moved {
-		// We should not get here with a correctly-constructed execution graph
-		// because currentObj being non-nil means that there should definitely
-		// be something to move.
-		diags = diags.Append(fmt.Errorf(
-			"failed to move %s to %s; this is a bug in OpenTofu",
-			currentObj.Addr, newAddr,
-		))
-		return nil, diags
-	}
-	return currentObj.WithNewAddr(newAddr), diags
 }

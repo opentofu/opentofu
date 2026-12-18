@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"strings"
 
 	openbao "github.com/openbao/openbao/api/v2"
 )
@@ -29,6 +30,19 @@ type service struct {
 type dataKey struct {
 	Plaintext  []byte
 	Ciphertext []byte
+}
+
+func keyVersion(ciphertext []byte) (string, error) {
+	// https://openbao.org/docs/secrets/transit/#usage
+	// The inclusion of ciphertext in logs should be fine as we use it in the clear already
+	parts := strings.SplitN(string(ciphertext), ":", 3)
+	if len(parts) != 3 {
+		return "", fmt.Errorf(`invalid ciphertext %q, expected format "vault:vN:data`, string(ciphertext))
+	}
+	if parts[0] != "vault" {
+		return "", fmt.Errorf(`invalid ciphertext prefix %q`, parts[0])
+	}
+	return parts[1], nil
 }
 
 func (s service) generateDataKey(ctx context.Context, keyName string, bitSize int, associatedData string) (dataKey, error) {

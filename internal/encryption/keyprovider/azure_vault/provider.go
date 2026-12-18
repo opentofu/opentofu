@@ -39,13 +39,15 @@ type keyProvider struct {
 	algo      azkeys.EncryptionAlgorithm
 }
 
-func (p keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, keyprovider.KeyMeta, error) {
+func (p keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, keyprovider.KeyMeta, bool, error) {
+	needsMigration := false
+
 	if rawMeta == nil {
-		return keyprovider.Output{}, nil, &keyprovider.ErrInvalidMetadata{Message: "bug: no metadata struct provided"}
+		return keyprovider.Output{}, nil, needsMigration, &keyprovider.ErrInvalidMetadata{Message: "bug: no metadata struct provided"}
 	}
 	inMeta, ok := rawMeta.(*keyMeta)
 	if !ok {
-		return keyprovider.Output{}, nil, &keyprovider.ErrInvalidMetadata{Message: "bug: invalid metadata struct type"}
+		return keyprovider.Output{}, nil, needsMigration, &keyprovider.ErrInvalidMetadata{Message: "bug: invalid metadata struct type"}
 	}
 
 	outMeta := &keyMeta{}
@@ -55,7 +57,7 @@ func (p keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, k
 	out.EncryptionKey = make([]byte, p.keyLength)
 	_, err := rand.Read(out.EncryptionKey)
 	if err != nil {
-		return out, outMeta, &keyprovider.ErrKeyProviderFailure{
+		return out, outMeta, needsMigration, &keyprovider.ErrKeyProviderFailure{
 			Message: "failed to generate key",
 			Cause:   err,
 		}
@@ -73,7 +75,7 @@ func (p keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, k
 		nil,
 	)
 	if err != nil {
-		return out, outMeta, &keyprovider.ErrKeyProviderFailure{
+		return out, outMeta, needsMigration, &keyprovider.ErrKeyProviderFailure{
 			Message: "failed to encrypt key",
 			Cause:   err,
 		}
@@ -115,7 +117,7 @@ func (p keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, k
 		)
 		if err != nil {
 			// This decryption failed
-			return out, outMeta, &keyprovider.ErrKeyProviderFailure{
+			return out, outMeta, needsMigration, &keyprovider.ErrKeyProviderFailure{
 				Message: "failed to decrypt key",
 				Cause:   err,
 			}
@@ -123,5 +125,5 @@ func (p keyProvider) Provide(rawMeta keyprovider.KeyMeta) (keyprovider.Output, k
 		out.DecryptionKey = decryptResp.Result
 	}
 
-	return out, outMeta, nil
+	return out, outMeta, outMeta.KeyVersion != inMeta.KeyVersion, nil
 }

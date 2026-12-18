@@ -33,4 +33,8 @@ type InputV1 *MetadataV1
 type OutputV1 struct {
 	Keys keyprovider.Output `json:"keys"`
 	Meta MetadataV1         `json:"meta,omitempty"`
+
+	// NeedsMigration should be set to true when the
+	// underlying key has been rotated
+	NeedsMigration bool `json:"needs_migration,omitempty"`
 }

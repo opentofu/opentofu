@@ -50,7 +50,6 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 
 	ret = &resourceInstanceObject{
 		Addr:               inst.Addr.CurrentObject(),
-		PrevRoundAddr:      inst.Addr.CurrentObject(),
 		ConfigDependencies: addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 		Provider:           meta.Provider,
 
@@ -74,15 +73,24 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 		return ret, diags
 	}
 
-	if prevStateInfo.isImplicit() {
-		// due to a quirk in how moves are handled,
-		// if it's an implied move, we save state
-		// in the prevAddr instead of current.
-		ret.PrevRoundAddr = prevStateInfo.from.CurrentObject()
+	if prevStateInfo.isMove() {
+		ret.UnmovedStateAddr = prevStateInfo.from.CurrentObject()
 	}
 
 	for dep := range inst.RequiredResourceInstances.All() {
 		ret.ConfigDependencies.Add(dep.CurrentObject())
+	}
+
+	// There are various reasons why we might need to defer final planning
+	// of this to a later round. The following is not exhaustive but is a
+	// placeholder to show where deferral might fit in.
+	if p.desiredResourceInstanceMustBeDeferred(inst, meta) {
+		// For now, we emulate the original engine, which treats
+		// deferral as not-touching the resource at all.
+		// See notes below for potential future enhancements.
+		return &resourceInstanceObject{
+			PlaceholderValue: deferredVal(cty.DynamicVal),
+		}, diags
 	}
 
 	providerInstUnmarked, providerInstMarks := meta.ProviderInstance.Unmark()
@@ -129,7 +137,7 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 
 			ret.PlannedChange = &plans.ResourceInstanceChange{
 				Addr:        ret.Addr.InstanceAddr,
-				PrevRunAddr: ret.PrevRoundAddr.InstanceAddr,
+				PrevRunAddr: ret.UnmovedStateAddr.InstanceAddr,
 				ProviderAddr: addrs.AbsProviderConfig{
 					// FIXME: This is a lossy shim to the old-style provider instance
 					// address representation, since our old models aren't yet updated
@@ -207,6 +215,12 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 		return ret, diags
 	}
 
+	schema, moreDiags := resourceType.LoadSchema(ctx)
+	diags = diags.Append(moreDiags)
+	if diags.HasErrors() {
+		return ret, diags
+	}
+
 	validateDiags := resourceType.ValidateConfig(ctx, inst.ConfigVal)
 	// FIXME Needs that InConfigBody thing, see (*DataResourceType).Read
 	// for more details, that's gotta be fixed too.
@@ -243,23 +257,26 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 		cb(readCtx, inst.Addr, resultVal, diags.Err())
 	}
 
-	encodedVal, encodeDiags := resourceType.EncodeValue(ctx, resp.ResultUnmarked, inst.Addr.CurrentObject())
-	diags = diags.Append(encodeDiags)
 	if diags.HasErrors() {
 		return ret, diags
 	}
 
-	// no errors means encodedVal is non-nil!
+	encodedVal, err := states.EncodeValueJSONWithMetadata(resp.Result, schema.Block.ImpliedType())
+	if err != nil {
+		diags = diags.Append(tfdiags.Sourceless(
+			tfdiags.Error,
+			"Failed to encode resource state",
+			fmt.Sprintf("Failed to encode state for %s after data resource read: %s.", inst.Addr, tfdiags.FormatError(err)),
+		))
+		return ret, diags
+	}
 
 	dataResourceState := &states.ResourceInstanceObjectFullSrc{
-		Value: states.ValueJSONWithMetadata{
-			ValueJSON:      encodedVal.ValueJSON,
-			SensitivePaths: resp.SensitivePaths,
-		},
+		Value:                encodedVal,
 		Status:               resp.Status,
 		ProviderInstanceAddr: providerInstAddr,
 		ResourceType:         meta.ResourceType,
-		SchemaVersion:        encodedVal.SchemaVersion,
+		SchemaVersion:        uint64(schema.Version),
 		// TODO: Populate these Dependencies based on the dependencies in the state
 		// See plan_managed.go for a similar problem
 		// Dependencies:         resp.Dependencies,
@@ -323,7 +340,7 @@ func (p *planGlue) planDelayedDataResourceInstance(ctx context.Context, inst *ev
 		PrevRunAddr:  inst.Addr,
 		ProviderAddr: providerAddr.Config.Module.ProviderConfigDefault(providerAddr.Config.Config.Provider),
 		Action:       plans.Read,
-		Before:       proposedNewVal, // this is provided to the execgraph_data during read as "priorStateRef"
+		Before:       cty.NullVal(proposedNewVal.Type()), // this is provided to the execgraph_data during read as "priorStateRef"
 		After:        proposedNewVal,
 		ActionReason: reason,
 	}
@@ -353,7 +370,6 @@ func (p *planGlue) planOrphanDataResourceInstance(ctx context.Context, addr addr
 
 	ret := &resourceInstanceObject{
 		Addr:               addr.CurrentObject(),
-		PrevRoundAddr:      addr.CurrentObject(),
 		ConfigDependencies: addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 		Provider:           state.ProviderInstanceAddr.Config.Config.Provider,
 		PlaceholderValue:   cty.NullVal(cty.DynamicPseudoType),
@@ -369,7 +385,7 @@ func (p *planGlue) planOrphanDataResourceInstance(ctx context.Context, addr addr
 		// For data resources, moves only happen implicitly, and so
 		// we don't have to worry if there's already a state here.
 		log.Printf("[TRACE] Potentially orphaned resource %s was recorded as being moved to %s and is therefore not orphaned", currentRunAddr, *movedToAddress)
-		return ret, diags
+		return nil, diags
 	}
 
 	// TODO: during destroy, we need to do an early read here.

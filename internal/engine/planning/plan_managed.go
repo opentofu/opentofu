@@ -17,6 +17,8 @@ import (
 	"github.com/opentofu/opentofu/internal/engine/internal/exec"
 	"github.com/opentofu/opentofu/internal/lang/eval"
 	"github.com/opentofu/opentofu/internal/lang/evalchecks"
+	"github.com/opentofu/opentofu/internal/lang/exprs"
+	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/plans"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/providers"
@@ -31,7 +33,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 ) (ret *resourceInstanceObject, diags tfdiags.Diagnostics) {
 	ret = &resourceInstanceObject{
 		Addr:               inst.Addr.CurrentObject(),
-		PrevRoundAddr:      inst.Addr.CurrentObject(),
+		UnmovedStateAddr:   inst.Addr.CurrentObject(),
 		ConfigDependencies: addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 		StateDependencies:  addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 
@@ -185,6 +187,11 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		return ret, diags
 	}
 
+	if exprs.IsEvalError(inst.ConfigVal) {
+		// Early return due to error, we have done as much as we reasonably can here
+		return ret, diags
+	}
+
 	isGeneratingConfiguration := PlaceholderForGeneratedConfigImport.Type().Equals(inst.ConfigVal.Type())
 	if !isGeneratingConfiguration {
 		validateDiags := resourceType.ValidateConfig(ctx, inst.ConfigVal)
@@ -194,7 +201,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		}
 	}
 
-	unmarkedConfigVal, _ := inst.ConfigVal.UnmarkDeep()
+	configVal := inst.ConfigVal
 
 	var prevState *resources.ManagedResourceStateWithIdentity
 	if prevStateInfo.state != nil {
@@ -203,8 +210,8 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 			ret.StateDependencies.Add(instAddr.CurrentObject())
 		}
 
-		var prevValue *resources.ValueWithPrivate
-		prevValue, prevStateFull, moreDiags := processMoveOrUpgrade(
+		var prevStateFull *states.ResourceInstanceObjectFullSrc
+		prevState, prevStateFull, moreDiags = p.processMoveOrUpgrade(
 			ctx,
 			inst.Addr.CurrentObject(),
 			meta.Provider,
@@ -216,16 +223,18 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		if diags.HasErrors() {
 			return ret, diags
 		}
-		// TODO Identity passthrough
-		prevState = &resources.ManagedResourceStateWithIdentity{ValueWithPrivate: *prevValue}
 		ret.UpgradedState = prevStateFull
-		ret.UpgradedValue = prevValue.Value
+		ret.UpgradedValue = prevState.Value
+		ret.UpgradedIdentity = prevState.Identity
 
-		if prevStateInfo.isImplicit() {
-			// due to a quirk in how moves are handled,
-			// if it's an implied move, we save state
-			// in the prevAddr instead of current.
-			ret.PrevRoundAddr = prevStateInfo.from.CurrentObject()
+		// Prior to refresh, we need to set the refresh fields here
+		// This handles the case where Refresh never happens (errors or flag)
+		ret.RefreshedState = ret.UpgradedState
+		ret.RefreshedValue = ret.UpgradedValue
+		ret.RefreshedIdentity = ret.UpgradedIdentity
+
+		if prevStateInfo.isMove() {
+			ret.UnmovedStateAddr = prevStateInfo.from.CurrentObject()
 		}
 
 		// Improve what we know about the potential value
@@ -255,6 +264,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 			providerInst,
 			resourceType,
 			meta.ImportStatement,
+			configVal,
 		)
 		diags = diags.Append(moreDiags)
 		if diags.HasErrors() {
@@ -263,10 +273,11 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		if prevState != nil {
 			ret.PlaceholderValue = prevState.Value
 			ret.UpgradedValue = prevState.Value
+			ret.UpgradedIdentity = prevState.Identity
 
 			if isGeneratingConfiguration {
 				// Pretend the configuration always was the imported value.
-				unmarkedConfigVal = prevState.Value
+				configVal = prevState.Value
 
 				planGenConfig, moreDiags = resourceType.GenerateConfigFor(ctx, prevState.Value, providerInst, inst.Addr)
 				diags = diags.Append(moreDiags)
@@ -297,9 +308,11 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 						Importing:       planImport,
 						GeneratedConfig: planGenConfig,
 
-						Action: plans.Update,
-						Before: prevState.Value,
-						After:  prevState.Value,
+						Action:         plans.Update,
+						Before:         prevState.Value,
+						BeforeIdentity: prevState.Identity,
+						After:          prevState.Value,
+						AfterIdentity:  prevState.Identity,
 					}
 				}()
 			}
@@ -312,7 +325,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 	}
 
 	if !p.planCtx.skipRefresh {
-		prevState, ret.RefreshedState, moreDiags = processRefresh(
+		prevState, ret.RefreshedState, moreDiags = p.processRefresh(
 			ctx,
 			inst.Addr.CurrentObject(),
 			providerInst,
@@ -328,17 +341,31 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		if prevState != nil {
 			// Update refreshed and config value before we mess with drift marks
 			ret.RefreshedValue = prevState.Value
+			ret.RefreshedIdentity = prevState.Identity
 			if isGeneratingConfiguration {
 				// Pretend the configuration always was the refreshed value.
-				unmarkedConfigVal = prevState.Value
+				configVal = prevState.Value
 			}
 
 			schema, moreDiags := resourceType.LoadSchema(ctx)
 			diags = diags.Append(moreDiags)
+
+			var driftMarks []cty.PathValueMarks
 			prevState.Value = objchange.MarkChanges(schema.Block, ret.UpgradedValue, prevState.Value, func(path cty.Path) any {
 				// NOTE: The path given here is mutable and must be copied if it is to be saved.
-				return newDriftMark(inst.Addr, path)
+				path = path.Copy()
+
+				dm := newDriftMark(inst.Addr, path)
+				driftMarks = append(driftMarks, cty.PathValueMarks{
+					Path:  path,
+					Marks: cty.ValueMarks{dm: struct{}{}},
+				})
+				return dm
 			})
+
+			// Also apply the drift marks to the incoming config
+			// This is a bit weird, but is needed due to marks handling in rt.PlanChanges
+			configVal = configVal.MarkWithPaths(driftMarks)
 
 			// Improve what we know about the potential value
 			ret.PlaceholderValue = prevState.Value
@@ -372,18 +399,18 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 	}
 
 	// Our best guess as to what the current value is (probably cty.NullVal)
-	current := resources.ValueWithPrivate{Value: ret.PlaceholderValue}
+	current := resources.ManagedResourceStateWithIdentity{ValueWithPrivate: resources.ValueWithPrivate{Value: ret.PlaceholderValue}}
 	if prevState != nil {
-		current = prevState.ValueWithPrivate
+		current = *prevState
 	}
 
 	planChangesCtx := ctx
 	if cb := tracer.StartManagedResourceInstanceObjectPlanChanges; cb != nil {
-		planChangesCtx = cb(ctx, inst.Addr.CurrentObject(), current.Value, unmarkedConfigVal)
+		planChangesCtx = cb(ctx, inst.Addr.CurrentObject(), current.Value, configVal)
 	}
 	planResp, planDiags := resourceType.PlanChanges(planChangesCtx, &resources.ManagedResourcePlanRequest{
 		Current:            current,
-		DesiredValue:       unmarkedConfigVal,
+		DesiredValue:       configVal,
 		IgnoreChangesPaths: inst.IgnoreChangesPaths,
 	}, ret.Addr)
 	diags = diags.Append(planDiags)
@@ -482,7 +509,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		createPlanResp, planDiags := resourceType.PlanChanges(ctx, &resources.ManagedResourcePlanRequest{
 			// "Current" is intentionally not set here, because we're asking
 			// for a plan to create a new object matching the configuration.
-			DesiredValue: unmarkedConfigVal,
+			DesiredValue: configVal,
 		}, ret.Addr)
 		diags = diags.Append(planDiags)
 		if planDiags.HasErrors() {
@@ -549,6 +576,17 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		}
 	}
 
+	if plannedAction == plans.NoOp {
+		// Check to see if the encodable marks (sensitive, etc...) have changed
+		_, currentPVM := planResp.Current.Value.UnmarkDeepWithPaths()
+		_, plannedPVM := planResp.Planned.Value.UnmarkDeepWithPaths()
+		currentPVM = states.FilterEncodableMarks(currentPVM)
+		plannedPVM = states.FilterEncodableMarks(plannedPVM)
+		if !marks.MarksEqual(currentPVM, plannedPVM) {
+			plannedAction = plans.Update
+		}
+	}
+
 	// (a "desired" object cannot have a Delete action; we handle those cases
 	// in planOrphanManagedResourceInstance and planDeposedManagedResourceInstanceObject below.)
 	ret.PlannedChange = &plans.ResourceInstanceChange{
@@ -567,7 +605,9 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		Private:         planResp.Planned.Private,
 		Action:          plannedAction,
 		Before:          planResp.Current.Value,
+		BeforeIdentity:  planResp.Current.Identity,
 		After:           planResp.Planned.Value,
+		AfterIdentity:   planResp.Planned.Identity,
 
 		Importing:       planImport,
 		GeneratedConfig: planGenConfig,
@@ -603,8 +643,6 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 	if cb := tracer.EndManagedResourceInstanceObjectPlanChanges; cb != nil {
 		plannedVal := cty.DynamicVal
 		if planResp.Planned.Value != cty.NilVal {
-			// TODO: Should apply "sensitive" marks here where appropriate in
-			// case the tracer is reporting events in the UI.
 			plannedVal = planResp.Planned.Value
 		}
 		cb(planChangesCtx, inst.Addr.CurrentObject(), plannedAction, current.Value, plannedVal, diags)
@@ -662,7 +700,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 
 	ret := &resourceInstanceObject{
 		Addr:              addr,
-		PrevRoundAddr:     addr,
+		UnmovedStateAddr:  addr,
 		StateDependencies: addrs.MakeSet[addrs.AbsResourceInstanceObject](),
 		Provider:          meta.Provider,
 
@@ -702,7 +740,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 		if addr.IsCurrent() {
 			// We were part of a move already and can safely be ignored
 			log.Printf("[TRACE] Potentially orphaned resource %s was recorded as being moved to %s and is therefore not orphaned", currentRunAddr, *movedToAddress)
-			return ret, diags
+			return nil, diags
 		}
 	} else {
 		var movedDiags tfdiags.Diagnostics
@@ -717,7 +755,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 
 		// Update the currentRunAddress to match the move
 		currentRunAddr = *movedToAddress
-		ret.PrevRoundAddr = currentRunAddr.Object(addr.DeposedKey)
+		ret.Addr = currentRunAddr.Object(addr.DeposedKey)
 
 		// Discover true configMeta based on state moves
 		movedObj := movedToAddress.Object(addr.DeposedKey)
@@ -754,16 +792,21 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	}
 	ret.ProviderInst = providerInstAddr
 
-	var prevValue *resources.ValueWithPrivate
-	prevValue, ret.UpgradedState, moreDiags = processMoveOrUpgrade(ctx, addr, meta.Provider, resourceType, stateSrc, movedToAddress != nil)
+	var prevState *resources.ManagedResourceStateWithIdentity
+	prevState, ret.UpgradedState, moreDiags = p.processMoveOrUpgrade(ctx, addr, meta.Provider, resourceType, stateSrc, movedToAddress != nil)
 	diags = diags.Append(moreDiags)
 	if diags.HasErrors() {
 		return ret, diags
 	}
-	// TODO Identity passthrough
-	prevState := &resources.ManagedResourceStateWithIdentity{ValueWithPrivate: *prevValue}
 	ret.PlaceholderValue = prevState.Value
 	ret.UpgradedValue = prevState.Value
+	ret.UpgradedIdentity = prevState.Identity
+
+	// Prior to refresh, we need to set the refresh fields here
+	// This handles the case where Refresh never happens (errors or flag)
+	ret.RefreshedState = ret.UpgradedState
+	ret.RefreshedValue = ret.UpgradedValue
+	ret.RefreshedIdentity = ret.UpgradedIdentity
 
 	// Include destroy provisioner dependencies
 	for _, p := range meta.PostCreateProvisioners {
@@ -778,7 +821,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	}
 
 	if !p.planCtx.skipRefresh {
-		prevState, ret.RefreshedState, moreDiags = processRefresh(
+		prevState, ret.RefreshedState, moreDiags = p.processRefresh(
 			ctx,
 			addr,
 			providerInstAddr,
@@ -793,6 +836,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 		}
 		ret.PlaceholderValue = prevState.Value
 		ret.RefreshedValue = prevState.Value
+		ret.RefreshedIdentity = prevState.Identity
 	}
 
 	if prevState.Value.IsNull() {
@@ -809,7 +853,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	}
 
 	planResp, planDiags := resourceType.PlanChanges(ctx, &resources.ManagedResourcePlanRequest{
-		Current:      prevState.ValueWithPrivate,
+		Current:      *prevState,
 		DesiredValue: cty.NilVal, // we want to destroy this object
 	}, addr)
 	diags = diags.Append(planDiags)
@@ -864,8 +908,10 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 		RequiredReplace: planResp.RequiresReplace,
 		Private:         planResp.Planned.Private,
 		Action:          action,
-		Before:          prevState.Value,
+		Before:          planResp.Current.Value,
+		BeforeIdentity:  planResp.Current.Identity,
 		After:           planResp.Planned.Value,
+		AfterIdentity:   planResp.Planned.Identity,
 
 		// TODO: ActionReason, but need to figure out how to get the information
 		// we'd need for that into here. For example, to report that the
@@ -910,21 +956,35 @@ func (p *planGlue) managedResourceType(ctx context.Context, meta *exec.ResourceI
 
 }
 
-func processMoveOrUpgrade(
+type managedProcessResult struct {
+	value *resources.ManagedResourceStateWithIdentity
+	state *states.ResourceInstanceObjectFullSrc
+}
+
+func (p *planGlue) processMoveOrUpgrade(
 	ctx context.Context,
 	addr addrs.AbsResourceInstanceObject,
 	provider addrs.Provider,
 	resourceType *resources.ManagedResourceType,
 	prevRoundState *states.ResourceInstanceObjectFullSrc,
 	isMove bool,
-) (*resources.ValueWithPrivate, *states.ResourceInstanceObjectFullSrc, tfdiags.Diagnostics) {
+) (*resources.ManagedResourceStateWithIdentity, *states.ResourceInstanceObjectFullSrc, tfdiags.Diagnostics) {
+	p.planCtx.upgradeCacheMu.Lock()
+	cached, ok := p.planCtx.upgradeCache.GetOk(addr)
+	p.planCtx.upgradeCacheMu.Unlock()
+	if ok {
+		return cached.value, cached.state, nil
+	}
+
 	var diags tfdiags.Diagnostics
 	tracer := contextTracer(ctx)
 
-	var updatedState *resources.ValueWithPrivate
+	var updatedState *resources.ManagedResourceStateWithIdentity
+	var action string
 	isMoveToNewType := isMove && (resourceType.ResourceTypeName() != prevRoundState.ResourceType || !provider.Equals(prevRoundState.ProviderInstanceAddr.Config.Config.Provider))
 	if isMoveToNewType {
 		// Moved to a new resource type
+		action = "resource move"
 		moveCtx := ctx
 		if cb := tracer.StartManagedResourceInstanceObjectMove; cb != nil {
 			moveCtx = cb(ctx, addr)
@@ -932,24 +992,26 @@ func processMoveOrUpgrade(
 
 		var moreDiags tfdiags.Diagnostics
 		updatedState, moreDiags = resourceType.MoveState(moveCtx, &resources.ManagedResourceMoveStateRequest{
-			Provider:      prevRoundState.ProviderInstanceAddr.Config.Config.Provider,
-			ResourceType:  prevRoundState.ResourceType,
-			SchemaVersion: prevRoundState.SchemaVersion,
-			ValueJSON:     prevRoundState.Value.ValueJSON,
-			Private:       prevRoundState.Private,
+			Provider:              prevRoundState.ProviderInstanceAddr.Config.Config.Provider,
+			ResourceType:          prevRoundState.ResourceType,
+			SchemaVersion:         prevRoundState.SchemaVersion,
+			ValueJSON:             prevRoundState.Value.ValueJSON,
+			ValueMarks:            prevRoundState.Value.ValueMarks(),
+			Private:               prevRoundState.Private,
+			IdentitySchemaVersion: prevRoundState.IdentitySchemaVersion,
+			IdentityJSON:          prevRoundState.Identity.ValueJSON,
 		}, addr)
 		diags = diags.Append(moreDiags)
 
 		if cb := tracer.EndManagedResourceInstanceObjectMove; cb != nil {
 			updatedVal := cty.DynamicVal
 			if updatedState.Value != cty.NilVal {
-				// TODO: Should apply "sensitive" marks here where appropriate in
-				// case the tracer is reporting events in the UI.
 				updatedVal = updatedState.Value
 			}
 			cb(moveCtx, addr, updatedVal, diags)
 		}
 	} else {
+		action = "resource schema upgrade"
 		upgradeCtx := ctx
 		if cb := tracer.StartManagedResourceInstanceObjectUpgrade; cb != nil {
 			upgradeCtx = cb(ctx, addr)
@@ -957,17 +1019,18 @@ func processMoveOrUpgrade(
 
 		var moreDiags tfdiags.Diagnostics
 		updatedState, moreDiags = resourceType.UpgradeState(upgradeCtx, &resources.ManagedResourceUpgradeStateRequest{
-			SchemaVersion: prevRoundState.SchemaVersion,
-			ValueJSON:     prevRoundState.Value.ValueJSON,
-			Private:       prevRoundState.Private,
+			SchemaVersion:         prevRoundState.SchemaVersion,
+			ValueJSON:             prevRoundState.Value.ValueJSON,
+			ValueMarks:            prevRoundState.Value.ValueMarks(),
+			Private:               prevRoundState.Private,
+			IdentitySchemaVersion: prevRoundState.IdentitySchemaVersion,
+			IdentityJSON:          prevRoundState.Identity.ValueJSON,
 		}, addr)
 		diags = diags.Append(moreDiags)
 
 		if cb := tracer.EndManagedResourceInstanceObjectUpgrade; cb != nil {
 			updatedVal := cty.DynamicVal
 			if updatedState.Value != cty.NilVal {
-				// TODO: Should apply "sensitive" marks here where appropriate in
-				// case the tracer is reporting events in the UI.
 				updatedVal = updatedState.Value
 			}
 			cb(upgradeCtx, addr, updatedVal, diags)
@@ -977,15 +1040,11 @@ func processMoveOrUpgrade(
 		return updatedState, prevRoundState, diags
 	}
 
-	encodedValue, moreDiags := resourceType.EncodeValue(ctx, updatedState.Value, addr)
-	diags = diags.Append(moreDiags)
-	if diags.HasErrors() {
-		return updatedState, prevRoundState, diags
-	}
+	diags = diags.Append(encodeManagedResourceStateWithIdentity(ctx, addr, resourceType, updatedState, prevRoundState, action))
 
-	prevRoundState.Private = updatedState.Private
-	prevRoundState.Value.ValueJSON = encodedValue.ValueJSON
-	prevRoundState.SchemaVersion = encodedValue.SchemaVersion
+	p.planCtx.upgradeCacheMu.Lock()
+	p.planCtx.upgradeCache.Put(addr, managedProcessResult{updatedState, prevRoundState})
+	p.planCtx.upgradeCacheMu.Unlock()
 
 	return updatedState, prevRoundState, diags
 }
@@ -996,6 +1055,7 @@ func processImport(
 	providerInst addrs.AbsProviderInstanceCorrect,
 	resourceType *resources.ManagedResourceType,
 	stmt *eval.ImportStatement,
+	configVal cty.Value,
 ) (*resources.ManagedResourceStateWithIdentity, *states.ResourceInstanceObjectFullSrc, tfdiags.Diagnostics) {
 	tracer := contextTracer(ctx)
 
@@ -1003,12 +1063,16 @@ func processImport(
 		ID:       stmt.ID,
 		Identity: stmt.Identity,
 	}
+	_, configMarks := configVal.UnmarkDeepWithPaths()
 
 	importCtx := ctx
 	if cb := tracer.StartManagedResourceInstanceObjectImport; cb != nil {
 		importCtx = cb(ctx, addr, importTarget)
 	}
-	importState, diags := resourceType.ImportState(importCtx, &resources.ManagedResourceImportStateRequest{Target: importTarget}, addr)
+	importState, diags := resourceType.ImportState(importCtx, &resources.ManagedResourceImportStateRequest{
+		Target:           importTarget,
+		ConfigValueMarks: configMarks,
+	}, addr)
 	if diags.HasErrors() {
 		return nil, nil, diags
 	}
@@ -1017,29 +1081,20 @@ func processImport(
 		cb(importCtx, addr)
 	}
 
-	encodedValue, moreDiags := resourceType.EncodeValue(ctx, importState.Value, addr)
-	diags = diags.Append(moreDiags)
-	if diags.HasErrors() {
-		return nil, nil, diags
-	}
-
 	// Fake updatedState for refresh
 	importStateFull := &states.ResourceInstanceObjectFullSrc{
-		Value: states.ValueJSONWithMetadata{
-			ValueJSON:      encodedValue.ValueJSON,
-			SensitivePaths: nil, // TODO sensitive handling
-		},
-		Private: importState.Private,
-		Status:  states.ObjectReady,
-		//TODO ProviderInstanceAddr: providerInst,
-		ResourceType: addr.InstanceAddr.Resource.Resource.Type,
-		//TODO SchemaVersion:        uint64(schema.Version),
+		Private:              importState.Private,
+		Status:               states.ObjectReady,
+		ProviderInstanceAddr: providerInst,
+		ResourceType:         addr.InstanceAddr.Resource.Resource.Type,
 	}
+
+	diags = diags.Append(encodeManagedResourceStateWithIdentity(ctx, addr, resourceType, importState, importStateFull, "resource import"))
 
 	return importState, importStateFull, diags
 }
 
-func processRefresh(
+func (p *planGlue) processRefresh(
 	ctx context.Context,
 	addr addrs.AbsResourceInstanceObject,
 	providerInst addrs.AbsProviderInstanceCorrect,
@@ -1048,6 +1103,13 @@ func processRefresh(
 	prevState *resources.ManagedResourceStateWithIdentity,
 	prevStateFull *states.ResourceInstanceObjectFullSrc,
 ) (*resources.ManagedResourceStateWithIdentity, *states.ResourceInstanceObjectFullSrc, tfdiags.Diagnostics) {
+	p.planCtx.refreshCacheMu.Lock()
+	cached, ok := p.planCtx.refreshCache.GetOk(addr)
+	p.planCtx.refreshCacheMu.Unlock()
+	if ok {
+		return cached.value, cached.state, nil
+	}
+
 	var diags tfdiags.Diagnostics
 
 	if prevStateFull != nil {
@@ -1075,8 +1137,6 @@ func processRefresh(
 	}
 
 	if cb := tracer.EndManagedResourceInstanceObjectRefresh; cb != nil {
-		// TODO: Should apply "sensitive" marks here where appropriate in
-		// case the tracer is reporting events in the UI.
 		cb(refreshCtx, addr, prevValueForTracing, prevState.Value, diags)
 	}
 
@@ -1085,18 +1145,66 @@ func processRefresh(
 		return prevState, nil, diags
 	}
 
-	encodedValue, moreDiags := resourceType.EncodeValue(ctx, prevState.Value, addr)
-	diags = diags.Append(moreDiags)
-	if diags.HasErrors() {
-		return prevState, prevStateFull, diags
-	}
+	diags = diags.Append(encodeManagedResourceStateWithIdentity(ctx, addr, resourceType, prevState, prevStateFull, "resource refresh"))
 
-	// TODO Identity
-	prevStateFull.Private = prevState.Private
-	prevStateFull.Value.ValueJSON = encodedValue.ValueJSON
-	prevStateFull.SchemaVersion = encodedValue.SchemaVersion
+	p.planCtx.refreshCacheMu.Lock()
+	p.planCtx.refreshCache.Put(addr, managedProcessResult{prevState, prevStateFull})
+	p.planCtx.refreshCacheMu.Unlock()
 
 	return prevState, prevStateFull, diags
+}
+
+func encodeManagedResourceStateWithIdentity(
+	ctx context.Context,
+	addr addrs.AbsResourceInstanceObject,
+	resourceType *resources.ManagedResourceType,
+	newState *resources.ManagedResourceStateWithIdentity,
+	targetSrc *states.ResourceInstanceObjectFullSrc,
+	action string,
+) tfdiags.Diagnostics {
+	var diags tfdiags.Diagnostics
+	schema, moreDiags := resourceType.LoadSchema(ctx)
+	diags = diags.Append(moreDiags)
+	if diags.HasErrors() {
+		return diags
+	}
+
+	encodedVal, err := states.EncodeValueJSONWithMetadata(newState.Value, schema.ImpliedType())
+	if err != nil {
+		diags = diags.Append(tfdiags.Sourceless(
+			tfdiags.Error,
+			"Failed to encode resource state",
+			fmt.Sprintf("Failed to encode state for %s after %s: %s.", addr, action, tfdiags.FormatError(err)),
+		))
+		return diags
+	}
+	targetSrc.SchemaVersion = uint64(schema.Version)
+	targetSrc.Value = encodedVal
+	targetSrc.Private = newState.Private
+
+	if newState.Identity != cty.NilVal && !newState.Identity.IsNull() {
+		if schema.IdentitySchema == nil {
+			diags = diags.Append(tfdiags.Sourceless(
+				tfdiags.Error,
+				"Unexpected Resource Identity",
+				fmt.Sprintf("Resource %s has identity after %s, but is missing from the provider schema", addr, action),
+			))
+			return diags
+		}
+		encodedIdentity, err := states.EncodeValueJSONWithMetadata(newState.Identity, schema.ImpliedIdentityType())
+		if err != nil {
+			diags = diags.Append(tfdiags.Sourceless(
+				tfdiags.Error,
+				"Failed to encode resource state",
+				fmt.Sprintf("Failed to encode identity for %s after %s: %s.", addr, action, tfdiags.FormatError(err)),
+			))
+			return diags
+		}
+		targetSrc.IdentitySchemaVersion = new(uint64(schema.IdentitySchemaVersion))
+		targetSrc.Identity = encodedIdentity
+	}
+
+	return diags
 }
 
 // Handle "prevent_destroy" arguments once the changes have been built,

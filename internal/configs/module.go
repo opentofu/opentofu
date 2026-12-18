@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -27,12 +28,26 @@ type Module struct {
 	// This is populated automatically only for configurations loaded with
 	// LoadConfigDir. If the parser is using a virtual filesystem then the
 	// path here will be in terms of that virtual filesystem.
-
+	//
 	// Any other caller that constructs a module directly with NewModule may
 	// assign a suitable value to this attribute before using it for other
 	// purposes. It should be treated as immutable by all consumers of Module
 	// values.
 	SourceDir string
+
+	// PackageRoot is set only for modules installed from remote sources, and
+	// can be used to access files only from the local cache directory of the
+	// remote module package that the module came from.
+	//
+	// This is nil for locally-sourced packages -- that is, the root module
+	// and any transitive dependencies of it where all of the intervening calls
+	// have [addrs.ModuleSourceLocal] source addresses -- because those are
+	// allowed full access to the local filesystem.
+	//
+	// When this is set, early evaluation performed inside the module must
+	// have its filesystem functions constrained to allow access only to files
+	// accessible through this root.
+	PackageRoot *os.Root
 
 	Backend              *Backend
 	CloudConfig          *CloudConfig
@@ -163,7 +178,9 @@ func (s SelectiveLoader) filter(input []*File) []*File {
 // NewModuleWithTests matches NewModule except it will also load in the provided
 // test files.
 func NewModuleWithTests(primaryFiles, overrideFiles []*File, testFiles map[string]*TestFile, sourceDir string) (*Module, hcl.Diagnostics) {
-	mod, diags := NewModule(primaryFiles, overrideFiles, sourceDir, SelectiveLoadAll)
+	// pkgRoot is always nil here because we only load tests for root modules
+	// and those never belong to a remote module package.
+	mod, diags := NewModule(primaryFiles, overrideFiles, sourceDir, nil, SelectiveLoadAll)
 	if mod != nil {
 		mod.Tests = testFiles
 	}
@@ -178,7 +195,11 @@ func NewModuleWithTests(primaryFiles, overrideFiles []*File, testFiles map[strin
 // will be incomplete and error diagnostics will be returned. Careful static
 // analysis of the returned Module is still possible in this case, but the
 // module will probably not be semantically valid.
-func NewModule(primaryFiles, overrideFiles []*File, sourceDir string, load SelectiveLoader) (*Module, hcl.Diagnostics) {
+//
+// pkgRoot should only be set for modules that come from remotely-sourced
+// packages, and in that case should refer to the local directory which
+// represents our cache of the full content of that module package.
+func NewModule(primaryFiles, overrideFiles []*File, sourceDir string, pkgRoot *os.Root, load SelectiveLoader) (*Module, hcl.Diagnostics) {
 	var diags hcl.Diagnostics
 
 	mod := &Module{
@@ -195,6 +216,7 @@ func NewModule(primaryFiles, overrideFiles []*File, sourceDir string, load Selec
 		Checks:              map[string]*Check{},
 		Tests:               map[string]*TestFile{},
 		SourceDir:           sourceDir,
+		PackageRoot:         pkgRoot,
 		LanguageExperiments: experiments.Set{},
 	}
 

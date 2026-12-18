@@ -54,11 +54,15 @@ const (
 //
 // .tf files are parsed using the HCL native syntax while .tf.json files are
 // parsed using the HCL JSON syntax.
-func (p *Parser) LoadConfigDir(path string) (*Module, hcl.Diagnostics) {
-	return p.LoadConfigDirSelective(path, SelectiveLoadAll)
+//
+// If pkgRoot is non-nil then it's recorded as the package root in the returned
+// [Module], which in turn means that filesystem functions used during early
+// eval are only allowed to use files accessible through that root.
+func (p *Parser) LoadConfigDir(path string, pkgRoot *os.Root) (*Module, hcl.Diagnostics) {
+	return p.LoadConfigDirSelective(path, pkgRoot, SelectiveLoadAll)
 }
 
-func (p *Parser) LoadConfigDirSelective(path string, load SelectiveLoader) (*Module, hcl.Diagnostics) {
+func (p *Parser) LoadConfigDirSelective(path string, pkgRoot *os.Root, load SelectiveLoader) (*Module, hcl.Diagnostics) {
 	primaryPaths, overridePaths, _, _, diags := p.dirFiles(path, "")
 	if diags.HasErrors() {
 		return nil, diags
@@ -69,7 +73,7 @@ func (p *Parser) LoadConfigDirSelective(path string, load SelectiveLoader) (*Mod
 	override, fDiags := p.loadFiles(overridePaths, true)
 	diags = append(diags, fDiags...)
 
-	mod, modDiags := NewModule(primary, override, path, load)
+	mod, modDiags := NewModule(primary, override, path, pkgRoot, load)
 	diags = append(diags, modDiags...)
 
 	diags = finalizeModuleLoadDiagnostics(diags)

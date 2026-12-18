@@ -433,12 +433,12 @@ func TestAADForwardedToRPC(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, meta, err = provider.Provide(meta)
+	_, meta, _, err = provider.Provide(meta)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, _, err = provider.Provide(meta)
+	_, _, _, err = provider.Provide(meta)
 	if err != nil {
 		t.Fatal(err)
 	}
