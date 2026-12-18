@@ -547,7 +547,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		// If we've planned a "replace" action but the metadata for this object
 		// says it its "if unwanted" action is forget instead of delete then
 		// we'll plan to do a "forget"-based replace instead.
-		actionIfUnwanted := resolveActionIfUnwanted(true, &meta.IfUnwanted, p.ignorePriorStateSkipDestroy)
+		actionIfUnwanted := resolveActionIfUnwanted(true, &meta.IfUnwanted, p.ignorePriorStateSkipDestroy, false)
 		if unwantedAction, known := actionIfUnwanted.ValueOk(); known {
 			switch unwantedAction {
 			case resources.IfUnwantedDelete:
@@ -863,7 +863,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	}
 
 	var action plans.Action
-	actionIfUnwanted := resolveActionIfUnwanted(false, &meta.IfUnwanted, p.ignorePriorStateSkipDestroy)
+	actionIfUnwanted := resolveActionIfUnwanted(false, &meta.IfUnwanted, p.ignorePriorStateSkipDestroy, addr.IsDeposed())
 	if unwantedAction, known := actionIfUnwanted.ValueOk(); known {
 		switch unwantedAction {
 		case resources.IfUnwantedDelete:
@@ -1262,9 +1262,9 @@ func checkPreventDestroy(ctx context.Context, meta *exec.ResourceInstanceObjectM
 	return nil
 }
 
-func resolveActionIfUnwanted(wanted bool, ifUnwanted *exec.ResourceInstanceObjectIfUnwanted, ignorePriorState bool) exprs.FromValue[resources.ActionIfUnwanted] {
+func resolveActionIfUnwanted(wanted bool, ifUnwanted *exec.ResourceInstanceObjectIfUnwanted, ignorePriorState, isDeposed bool) exprs.FromValue[resources.ActionIfUnwanted] {
 	fromPriorState := ifUnwanted.ActionFromPriorState
-	if ignorePriorState {
+	if ignorePriorState && !isDeposed {
 		// If we've been asked to ignore the prior state then we'll just
 		// force it to "undecided" here and then let the rest of this logic
 		// run as normal. This special case is to match a historical quirk
@@ -1273,6 +1273,10 @@ func resolveActionIfUnwanted(wanted bool, ifUnwanted *exec.ResourceInstanceObjec
 		// where it "refreshed" prior to destroy-mode planning, thereby
 		// forcing the state flag to match the configuration before the decison
 		// actually got made.
+		//
+		// However, that quirk unfortunately only applied to "current" objects,
+		// with deposed objects getting treated in the normal way due to a
+		// special case in the deposed-specific graph node implementation. :(
 		fromPriorState = resources.IfUnwantedUndecided
 	}
 
