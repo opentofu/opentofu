@@ -103,7 +103,7 @@ func (c ProvidersCommand) Execute(args *arguments.Providers, view views.Provider
 	diags = diags.Append(backendDiags)
 	if backendDiags.HasErrors() {
 		view.Diagnostics(diags)
-		return 1
+		return ExitStatusFromDiags(diags)
 	}
 
 	// This is a read-only command
