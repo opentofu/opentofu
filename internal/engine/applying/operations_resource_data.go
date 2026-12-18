@@ -66,7 +66,7 @@ func (ops *execOperations) DataRead(
 		return ret, diags
 	}
 	log.Printf("[TRACE] apply phase: DataRead %s using %s", desired.Addr, providerAddr)
-	providerClient, moreDiags := ops.configOracle.ProviderInstance(ctx, providerAddr)
+	providerClient, moreDiags := ops.providers.ProviderInstance(ctx, providerAddr)
 	if providerClient == nil {
 		moreDiags = moreDiags.Append(tfdiags.AttributeValue(
 			tfdiags.Error,

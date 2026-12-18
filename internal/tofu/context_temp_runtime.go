@@ -28,7 +28,6 @@ import (
 	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/plans"
 	"github.com/opentofu/opentofu/internal/providers"
-	"github.com/opentofu/opentofu/internal/shared"
 	"github.com/opentofu/opentofu/internal/states"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 	"github.com/opentofu/opentofu/version"
@@ -320,7 +319,7 @@ func (c *Context) newEnginePlanTracer() *planning.Tracer {
 			})
 		},
 
-		// We'll also include the [shared.Tracer] we use for both plan and apply.
+		// We'll also include the [plugins.Tracer] we use for both plan and apply.
 		Tracer: c.newEngineSharedTracer(),
 	}
 }
@@ -501,12 +500,12 @@ func (c *Context) newEngineApplyTracer() *applying.Tracer {
 			})
 		},
 
-		// We'll also include the [shared.Tracer] we use for both plan and apply.
+		// We'll also include the [plugins.Tracer] we use for both plan and apply.
 		Tracer: c.newEngineSharedTracer(),
 	}
 }
 
-func (c *Context) newEngineSharedTracer() shared.Tracer {
+func (c *Context) newEngineSharedTracer() plugins.Tracer {
 	// TODO: For now this just shims to our old Hook API as best we can. Once we
 	// start using the new runtime directly instead of shimming it through
 	// the old runtime's API we should let the CLI layer be responsible for
@@ -514,7 +513,7 @@ func (c *Context) newEngineSharedTracer() shared.Tracer {
 	// use both to drive its own UI and to centralize our OpenTelemetry tracing
 	// logic instead of having it spread all over the codebase.
 
-	return shared.Tracer{
+	return plugins.Tracer{
 		StartEphemeralResourceInstanceOpen: func(ctx context.Context, addr addrs.AbsResourceInstance) context.Context {
 			c.eachHook(func(h Hook) (HookAction, error) {
 				return h.PreOpen(addr)
