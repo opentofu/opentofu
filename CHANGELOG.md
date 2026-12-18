@@ -9,6 +9,9 @@ SECURITY ADVISORIES:
 - Resolved CVE-2026-88922 and CVE-2026-19585 ([#4920](https://github.com/opentofu/opentofu/issues/4920))
 - Resolved CVE-2026-97053 ([#4958](https://github.com/opentofu/opentofu/issues/4958))
 
+BUG FIXES:
+- Properly handle retry error handling race condition in s3 native locking. ([#4911](https://github.com/opentofu/opentofu/pull/4911))
+
 ## 1.13.11
 
 SECURITY ADVISORIES:
