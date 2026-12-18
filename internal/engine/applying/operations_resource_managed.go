@@ -71,11 +71,11 @@ func (ops *execOperations) ManagedFinalPlan(
 	log.Printf("[TRACE] apply phase: ManagedFinalPlan %s using %s", objAddr, providerConfigAddr)
 
 	newSkipDestroy := false
-	if metadata.NewActionIfUnwanted.IsKnown() {
+	if metadata.IfUnwanted.ActionFromConfig.IsKnown() {
 		// The state only gets to optionally force choosing "forget" on the
 		// next round, and otherwise it gets no opinion at all.
 		// FIXME: Should we be doing anything with these marks?
-		if action, _ := metadata.ActionIfUnwanted.Unmark(); action.KnownValue() == resources.IfUnwantedForget {
+		if action, _ := metadata.IfUnwanted.ActionFromConfig.Unmark(); action.KnownValue() == resources.IfUnwantedForget {
 			newSkipDestroy = true
 		}
 	} else {

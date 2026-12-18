@@ -98,7 +98,7 @@ var (
 	ExperimentalFeatureDeprecated    = ExperimentalFlag{"Missing Deprecated", false}
 	ExperimentalFeatureLinting       = ExperimentalFlag{"Missing Linting", false}
 	ExperimentalFeatureRemoved       = ExperimentalFlag{"Missing Removed", false}
-	ExperimentalFeatureSkipDestroy   = ExperimentalFlag{"Missing Lifecycle Destroy", false}
+	ExperimentalFeatureSkipDestroy   = ExperimentalFlag{"Missing Lifecycle Destroy", true}
 	ExperimentalFeatureSelfReference = ExperimentalFlag{"Missing Self Reference", false}
 	ExperimentalFeatureProviderInput = ExperimentalFlag{"Missing Provider Input Prompting", false}
 
