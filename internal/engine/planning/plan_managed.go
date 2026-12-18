@@ -547,7 +547,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		// If we've planned a "replace" action but the metadata for this object
 		// says it its "if unwanted" action is forget instead of delete then
 		// we'll plan to do a "forget"-based replace instead.
-		actionIfUnwanted := resolveActionIfUnwanted(true, &meta.IfUnwanted, p.ignorePriorStateSkipDestroy, false)
+		actionIfUnwanted := resolveActionIfUnwanted(true, &meta.IfUnwanted, false, false)
 		if unwantedAction, known := actionIfUnwanted.ValueOk(); known {
 			switch unwantedAction {
 			case resources.IfUnwantedDelete:
@@ -863,7 +863,7 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	}
 
 	var action plans.Action
-	actionIfUnwanted := resolveActionIfUnwanted(false, &meta.IfUnwanted, p.ignorePriorStateSkipDestroy, addr.IsDeposed())
+	actionIfUnwanted := resolveActionIfUnwanted(false, &meta.IfUnwanted, forceDelete, addr.IsDeposed())
 	if unwantedAction, known := actionIfUnwanted.ValueOk(); known {
 		switch unwantedAction {
 		case resources.IfUnwantedDelete:
