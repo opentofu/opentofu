@@ -421,7 +421,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		return ret, diags
 	}
 
-	if !meta.NewActionIfUnwanted.IsKnown() {
+	if !meta.IfUnwanted.ActionFromConfig.IsKnown() || !meta.IfUnwanted.ActionFromTombstone.IsKnown() {
 		// FIXME: We should defer changes for this object to the next round
 		// then, since we don't yet know what "SkipDestroy" is supposed to
 		// be updated to and so the apply phase wouldn't be able to populate it.
@@ -547,7 +547,8 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		// If we've planned a "replace" action but the metadata for this object
 		// says it its "if unwanted" action is forget instead of delete then
 		// we'll plan to do a "forget"-based replace instead.
-		if unwantedAction, known := meta.ActionIfUnwanted.ValueOk(); known {
+		actionIfUnwanted := resolveActionIfUnwanted(true, &meta.IfUnwanted, true)
+		if unwantedAction, known := actionIfUnwanted.ValueOk(); known {
 			switch unwantedAction {
 			case resources.IfUnwantedDelete:
 				// We'll just keep the action we already planned then.
@@ -862,18 +863,27 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 	}
 
 	var action plans.Action
-	if unwantedAction, known := meta.ActionIfUnwanted.ValueOk(); known {
+	// Unfortunately in the special "destroy" planning mode the rules for
+	// deciding the action to take for an unwanted object have a quirk: the
+	// configuration takes priority only if it's the current object for an
+	// instance that is declared as "desired" in the configuration, even though
+	// in most other cases we pretend that nothing is desired in destroy mode.
+	p.planCtx.desiredMu.Lock()
+	wouldBeDesired := !addr.IsDeposed() && p.planCtx.wouldBeDesired.Has(meta.Addr.InstanceAddr)
+	p.planCtx.desiredMu.Unlock()
+	actionIfUnwanted := resolveActionIfUnwanted(false, &meta.IfUnwanted, wouldBeDesired)
+	if unwantedAction, known := actionIfUnwanted.ValueOk(); known {
 		switch unwantedAction {
 		case resources.IfUnwantedDelete:
 			action = plans.Delete
 		case resources.IfUnwantedForget:
 			action = plans.Forget
 		default:
-			// We expect that the function which builds "meta" should not
+			// We expect that resolveActionifUnwanted should not
 			// generate any other values here. In particular if the
 			// configuration did not express an opinion then that function
 			// should provide a default fallback opinion.
-			panic(fmt.Sprintf("unsupported ActionIfUnwanted %s", unwantedAction))
+			panic(fmt.Sprintf("unsupported actionIfUnwanted %s", unwantedAction))
 		}
 	} else {
 		// TODO: The resource instance object should be treated as "deferred"
@@ -1258,4 +1268,61 @@ func checkPreventDestroy(ctx context.Context, meta *exec.ResourceInstanceObjectM
 		})
 	}
 	return nil
+}
+
+func resolveActionIfUnwanted(wanted bool, ifUnwanted *exec.ResourceInstanceObjectIfUnwanted, configPriority bool) exprs.FromValue[resources.ActionIfUnwanted] {
+	fromConfig, fromConfigMarks := ifUnwanted.ActionFromConfig.Unmark()
+	fromConfigAction, ok := fromConfig.ValueOk()
+	if !ok {
+		// An unknown value is preserved exactly as-is so that the caller
+		// can see that there's an unknown value in the configuration and
+		// react accordingly (e.g. by deferring changes for this object
+		// until a subsequent round if it turns out to be unwanted in
+		// this round.)
+		return ifUnwanted.ActionFromConfig
+	}
+	if configPriority && fromConfigAction != resources.IfUnwantedUndecided {
+		// When configPriority is set, any decision main config makes always
+		// "wins" regardless of what the other sources say.
+		return exprs.Known(fromConfigAction).WithMarks(fromConfigMarks)
+	}
+	fromPriorState := ifUnwanted.ActionFromPriorState
+	if fromPriorState == resources.IfUnwantedForget || fromConfigAction == resources.IfUnwantedForget {
+		return exprs.Known(resources.IfUnwantedForget).WithMarks(fromConfigMarks)
+	}
+	if fromConfigAction != resources.IfUnwantedUndecided {
+		// Even when configPriority is not set, a decision by main config
+		// always beats any decisions made in "tombstones".
+		return exprs.Known(fromConfigAction).WithMarks(fromConfigMarks)
+	}
+
+	// If there's no "from config" decision and this is an "unwanted" object
+	// (i.e. it no longer appears in the "desired state" represented by the
+	// configuration) then tombstone information can potentially act as a
+	// fallback describing how the author intends for the object's lifecycle
+	// to be concluded.
+	fromTombstone, fromTombstoneMarks := ifUnwanted.ActionFromTombstone.Unmark()
+	if !wanted {
+		fromTombstoneAction, ok := fromTombstone.ValueOk()
+		if !ok {
+			// An unknown value is preserved exactly as-is so that the caller
+			// can see that there's an unknown value in the configuration and
+			// react accordingly (e.g. by deferring changes for this object
+			// until a subsequent round if it turns out to be unwanted in
+			// this round.)
+			return ifUnwanted.ActionFromTombstone.WithMarks(fromConfigMarks)
+		}
+		if fromTombstoneAction != resources.IfUnwantedUndecided {
+			// We use both sets of marks here because both of these values
+			// contributed to our decision to return this result, due to
+			// the tombstone only being consulted when the configuration doesn't
+			// have an opinion.
+			return exprs.Known(fromTombstoneAction).WithMarks(fromConfigMarks).WithMarks(fromTombstoneMarks)
+		}
+	}
+
+	// If there aren't any opinions at all then we finally just default to
+	// "delete", but still include all of the marks of the values we've checked
+	// to make that decision.
+	return exprs.Known(resources.IfUnwantedDelete).WithMarks(fromConfigMarks).WithMarks(fromTombstoneMarks)
 }

@@ -303,29 +303,14 @@ type ResourceInstanceObjectMeta struct {
 	// unspecified for other resource modes.
 	ReplaceOrder exprs.FromValue[resources.ReplaceOrder]
 
-	// ActionIfUnwanted specifies the expected treatment for a non-desired
-	// object at this address.
+	// IfUnwanted describes what ought to happen if the object turns out to
+	// be "unwanted", as defined in the documentation of
+	// [ResourceInstanceObjectIfUnwanted].
 	//
-	// Other fields of this type include the word "delete" because that is the
-	// common case, but they also apply to other "unwanted" situations unless
-	// otherwise stated.
-	//
-	// This field is relevant only for managed resource mode and should be
-	// be ignored completely for other resource modes.
-	ActionIfUnwanted exprs.FromValue[resources.ActionIfUnwanted]
-
-	// NewActionIfUnwanted is the "action if unwanted" as selected in
-	// the current configuration, ignoring whatever was recorded in the previous
-	// run state.
-	//
-	// This should be used to decide what decision to save into the state for
-	// the next round, assuming that there is still an object associated with
-	// this address in the new state (i.e. if it isn't being deleted/forgotten
-	// on this round.)
-	//
-	// This field is relevant only for managed resource mode and should be
-	// be ignored completely for other resource modes.
-	NewActionIfUnwanted exprs.FromValue[resources.ActionIfUnwanted]
+	// Some other fields of this type include the word "delete" because that is
+	// the common case, but they also apply to other "unwanted" situations
+	// unless otherwise stated.
+	IfUnwanted ResourceInstanceObjectIfUnwanted
 
 	// DeletionInvalid is true if the author has configured that any execution
 	// plan that involves deleting this object should be considered immediately
@@ -399,19 +384,14 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 		// type, but hopefully at least one of the sources we consider below
 		// will override this with something more explicit.
 		Provider: addrs.ImpliedProviderForUnqualifiedType(addr.InstanceAddr.Resource.Resource.ImpliedProvider()),
-
-		// We delete when removed unless we find an explicit declaration that
-		// supersedes this.
-		ActionIfUnwanted:    exprs.Known(resources.IfUnwantedDelete),
-		NewActionIfUnwanted: exprs.Known(resources.IfUnwantedDelete),
 	}
 
 	// The "action if unwanted" field has some special priority rules, so we
 	// keep track of a few different opinions about it and then choose one
 	// at the end.
 	var actionIfUnwantedFromPrior resources.ActionIfUnwanted
-	actionIfUnwantedFromUnwanted := exprs.Known(resources.IfUnwantedUndecided)
-	actionIfUnwantedFromDesired := exprs.Known(resources.IfUnwantedUndecided)
+	actionIfUnwantedFromTombstone := exprs.Known(resources.IfUnwantedUndecided)
+	actionIfUnwantedFromOwningModule := exprs.Known(resources.IfUnwantedUndecided)
 
 	// If both state and fromConfig are present then we'll start with state
 	// so that the config values can potentially override the state values.
@@ -445,7 +425,6 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 		// TODO: Everything else
 	}
 
-	var unwanted bool
 	for _, fromModule := range fromConfig {
 		if p := fromModule.Provider; p != nil {
 			ret.Provider = p.Provider
@@ -454,6 +433,11 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 				ret.ProviderInstance = *p.Instance
 			}
 		}
+
+		// belongsToModule is true if the current fromModule is supplied by the
+		// same module that the object belongs to, regardless of whether the
+		// object is "desired" in that module or not.
+		belongsToModule := fromModule.ModuleInstance.Equal(addr.InstanceAddr.Module)
 
 		ret.PrimaryDeclRange = fromModule.PrimaryDeclRange
 
@@ -467,35 +451,15 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 			ret.ReplaceOrder = *fromModule.ReplaceOrder
 		}
 
-		// For the DeleteWhenRemoved option in particular we take the _outermost_
-		// setting, so that e.g. a root module can override the setting chosen
-		// by a child module it calls. deleteWhenRemovedSet is set to true when
-		// we encounter the first explicit opinion about it, and then we ignore
-		// it for any nested modules.
-		switch fromModule.Want {
-		case eval.ResourceInstanceObjectWantUnspecified:
-			// If there's no "want" specified then this module's opinion about
-			// the action when unwanted is irrelevant.
-		case eval.ResourceInstanceObjectDesired:
-			// The deepest "desired" wins, though in practice there should be
-			// only one because only the module instance that the resource
-			// belongs to should report it as such.
-			actionIfUnwantedFromDesired = fromModule.ActionIfUnwanted.FromValue
-		case eval.ResourceInstanceObjectUnwanted:
-			// For an explicit "unwanted" declaration, the shallowest
-			// declaration wins so that an ancestor module can override a
-			// decision made inside one of its descendents.
-			if actionIfUnwantedFromUnwanted.IsKnown() {
-				a, _ := actionIfUnwantedFromUnwanted.Unmark()
+		if belongsToModule {
+			actionIfUnwantedFromOwningModule = fromModule.ActionIfUnwanted.FromValue
+		} else if fromModule.Want == eval.ResourceInstanceObjectUnwanted {
+			if actionIfUnwantedFromTombstone.IsKnown() {
+				a, _ := actionIfUnwantedFromTombstone.Unmark()
 				if a.KnownValue() == resources.IfUnwantedUndecided {
-					actionIfUnwantedFromUnwanted = fromModule.ActionIfUnwanted.FromValue
+					actionIfUnwantedFromTombstone = fromModule.ActionIfUnwanted.FromValue
 				}
 			}
-			unwanted = true
-		default:
-			// The above cases should be exhaustive for all variants of
-			// [eval.ResourceInstanceObjectWant].
-			panic(fmt.Sprintf("unsupported 'want' %s", fromModule.Want))
 		}
 
 		if fromModule.DeletionInvalid != nil {
@@ -514,28 +478,18 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 		// TODO: Everything else
 	}
 
-	// Now we'll finally resolve the ActionIfUnwanted and
-	// NewActionIfUnwanted fields, based on what we learned above.
-	if unwanted {
-		// If there are any explicit declarations that this object is unwanted
-		// then those declarations get priority over what the "action if
-		// unwanted" is.
-		if action, ok := resolveActionIfUnwanted(actionIfUnwantedFromUnwanted); ok {
-			ret.ActionIfUnwanted = action
-		}
-	} else {
-		// We prefer the prior state selection if any, and the "desired"
-		// selection otherwise.
-		if actionIfUnwantedFromPrior != resources.IfUnwantedUndecided {
-			ret.ActionIfUnwanted = exprs.Known(actionIfUnwantedFromPrior)
-		} else if action, ok := resolveActionIfUnwanted(actionIfUnwantedFromDesired); ok {
-			ret.ActionIfUnwanted = action
-		}
-	}
-	// NewActionIfUnwanted always comes from the "desired" declaration, if any,
-	// because it represents what the state should report on the next round.
-	if action, ok := resolveActionIfUnwanted(actionIfUnwantedFromDesired); ok {
-		ret.NewActionIfUnwanted = action
+	// We just report the three different verticts on the "action if unwanted"
+	// separately here because unfortunately the rules for how these get
+	// resolved into a single final decision are quite subtle and can vary
+	// depending on context such as what planning mode is being used. Therefore
+	// the planning engine is responsible for making that final decision for
+	// planning purposes, while the applying engine just directly uses
+	// ActionFromConfig to decide what ActionFromPriorState ought to be set to
+	// in the next round.
+	ret.IfUnwanted = ResourceInstanceObjectIfUnwanted{
+		ActionFromConfig:     actionIfUnwantedFromOwningModule,
+		ActionFromTombstone:  actionIfUnwantedFromTombstone,
+		ActionFromPriorState: actionIfUnwantedFromPrior,
 	}
 
 	return ret
@@ -554,21 +508,41 @@ func (m *ResourceInstanceObjectMeta) PrimaryDeclRangeHCL() *hcl.Range {
 	return m.PrimaryDeclRange.ToHCL().Ptr()
 }
 
-// resolveActionIfUnwanted determines whether "found" expresses any opinion at
-// all about the action if unwanted, returning that opinion and true if so,
-// or a meaningless value and false if not.
-func resolveActionIfUnwanted(found exprs.FromValue[resources.ActionIfUnwanted]) (exprs.FromValue[resources.ActionIfUnwanted], bool) {
-	if !found.IsKnown() {
-		// An unknown value is preserved exactly as-is so that the caller
-		// can see that there's an unknown value in the configuration and
-		// react accordingly (e.g. by deferring changes for this object
-		// until a subsequent round if it turns out to be unwanted in
-		// this round.)
-		return found, true
-	}
-	a, _ := found.Unmark()
-	if a.KnownValue() != resources.IfUnwantedUndecided {
-		return found, true
-	}
-	return exprs.Unknown[resources.ActionIfUnwanted](), false
+// ResourceInstanceObjectIfUnwanted contains both the configuration's and the
+// state's opinion about what actions should be chosen for a resource instance
+// object if it turns out to be "unwanted", which means that it's orphaned,
+// it's deposed, or it's being replaced.
+//
+// All of the action fields can be "undecided" if the corresponding source has
+// no explicit opinion about what should happen when the object is unwanted,
+// in which case it's up to some other subsystem (e.g. the planning engine) to
+// somehow decide a default, possibly by letting one of the other fields take
+// priority.
+type ResourceInstanceObjectIfUnwanted struct {
+	// ActionFromConfig describes the action selected by the main configuration
+	// for the object, its associated instance, or its associated resource
+	// within the module instance that the object belongs to.
+	//
+	// For example, in tofu2024 this is the action selected by the "destroy"
+	// lifecycle argument in the "resource" block whose header matches the
+	// type and name in the resource instance address.
+	ActionFromConfig exprs.FromValue[resources.ActionIfUnwanted]
+
+	// ActionFromTombstone describes the action selected by a "tombstone"
+	// element in whatever is the shallowest module instance that declares
+	// one.
+	//
+	// A "tombstone" is any configuration element which declares that something
+	// used to exist but is no longer present, such as the "removed" blocks
+	// in tofu2024. The purpose of these is to allow metadata for an object
+	// to remain in the configuration longer than the object itself, which is
+	// particularly important for "action if unwanted" because the main way
+	// for something to be unwanted it is no longer declared as "desired" in the
+	// configuration.
+	ActionFromTombstone exprs.FromValue[resources.ActionIfUnwanted]
+
+	// ActionFromPriorState describes the action selected by metadata in the
+	// prior state, which is decided based on what ActionFromConfig was set
+	// to on the previous round.
+	ActionFromPriorState resources.ActionIfUnwanted
 }
