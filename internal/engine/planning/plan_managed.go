@@ -547,7 +547,7 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 		// If we've planned a "replace" action but the metadata for this object
 		// says it its "if unwanted" action is forget instead of delete then
 		// we'll plan to do a "forget"-based replace instead.
-		actionIfUnwanted := resolveActionIfUnwanted(true, &meta.IfUnwanted, false)
+		actionIfUnwanted := resolveActionIfUnwanted(true, &meta.IfUnwanted, true)
 		if unwantedAction, known := actionIfUnwanted.ValueOk(); known {
 			switch unwantedAction {
 			case resources.IfUnwantedDelete:
@@ -864,11 +864,10 @@ func (p *planGlue) planUnwantedManagedResourceInstanceObject(
 
 	var action plans.Action
 	// Unfortunately in the special "destroy" planning mode the rules for
-	// deciding the action to take for an unwanted object vary depending on
-	// whether a normal plan would've considered it desired or not. We send
-	// all objects into this "unwanted" codepath in destroy mode, but we need
-	// to make a little exception here to stay consistent with a quirky
-	// inconsistency from the original runtime.
+	// deciding the action to take for an unwanted object have a quirk: the
+	// configuration takes priority only if it's the current object for an
+	// instance that is declared as "desired" in the configuration, even though
+	// in most other cases we pretend that nothing is desired in destroy mode.
 	p.planCtx.desiredMu.Lock()
 	wouldBeDesired := !addr.IsDeposed() && p.planCtx.wouldBeDesired.Has(meta.Addr.InstanceAddr)
 	p.planCtx.desiredMu.Unlock()
@@ -1271,20 +1270,7 @@ func checkPreventDestroy(ctx context.Context, meta *exec.ResourceInstanceObjectM
 	return nil
 }
 
-func resolveActionIfUnwanted(wanted bool, ifUnwanted *exec.ResourceInstanceObjectIfUnwanted, ignorePriorState bool) exprs.FromValue[resources.ActionIfUnwanted] {
-	fromPriorState := ifUnwanted.ActionFromPriorState
-	if ignorePriorState {
-		// If we've been asked to ignore the prior state then we'll just
-		// force it to "undecided" here and then let the rest of this logic
-		// run as normal. This special case is to match a historical quirk
-		// of the original runtime which ended up ignoring the prior state
-		// flag in the destroy planning mode due to an implementation detail
-		// where it "refreshed" prior to destroy-mode planning, thereby
-		// forcing the state flag to match the configuration before the decison
-		// actually got made.
-		fromPriorState = resources.IfUnwantedUndecided
-	}
-
+func resolveActionIfUnwanted(wanted bool, ifUnwanted *exec.ResourceInstanceObjectIfUnwanted, configPriority bool) exprs.FromValue[resources.ActionIfUnwanted] {
 	fromConfig, fromConfigMarks := ifUnwanted.ActionFromConfig.Unmark()
 	fromConfigAction, ok := fromConfig.ValueOk()
 	if !ok {
@@ -1295,10 +1281,18 @@ func resolveActionIfUnwanted(wanted bool, ifUnwanted *exec.ResourceInstanceObjec
 		// this round.)
 		return ifUnwanted.ActionFromConfig
 	}
+	if configPriority && fromConfigAction != resources.IfUnwantedUndecided {
+		// When configPriority is set, any decision main config makes always
+		// "wins" regardless of what the other sources say.
+		return exprs.Known(fromConfigAction).WithMarks(fromConfigMarks)
+	}
+	fromPriorState := ifUnwanted.ActionFromPriorState
 	if fromPriorState == resources.IfUnwantedForget || fromConfigAction == resources.IfUnwantedForget {
 		return exprs.Known(resources.IfUnwantedForget).WithMarks(fromConfigMarks)
 	}
 	if fromConfigAction != resources.IfUnwantedUndecided {
+		// Even when configPriority is not set, a decision by main config
+		// always beats any decisions made in "tombstones".
 		return exprs.Known(fromConfigAction).WithMarks(fromConfigMarks)
 	}
 
