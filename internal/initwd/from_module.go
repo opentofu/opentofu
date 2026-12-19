@@ -272,6 +272,14 @@ func DirFromModule(ctx context.Context, loader *configload.Loader, rootDir, modu
 						continue
 					}
 				}
+
+				// We know we're not retaining mod after we've done this work,
+				// so we might as well close its PackageRoot proactively:
+				// nothing could use it after this point anyway.
+				if mod.PackageRoot != nil {
+					// this is just best-effort, so we ignore errors
+					_ = mod.PackageRoot.Close()
+				}
 			}
 
 			retManifest[""] = modsdir.Record{
