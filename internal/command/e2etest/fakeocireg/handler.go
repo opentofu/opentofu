@@ -18,8 +18,8 @@ import (
 
 	ociDigest "github.com/opencontainers/go-digest"
 	ociv1 "github.com/opencontainers/image-spec/specs-go/v1"
-	orasOCI "oras.land/oras-go/v2/content/oci"
-	orasErrs "oras.land/oras-go/v2/errdef"
+	orasOCI "github.com/oras-project/oras-go/v3/content/oci"
+	orasErrs "github.com/oras-project/oras-go/v3/errdef"
 )
 
 type registryHandler struct {

@@ -20,8 +20,8 @@ import (
 	ociDigest "github.com/opencontainers/go-digest"
 	ociSpecs "github.com/opencontainers/image-spec/specs-go"
 	ociv1 "github.com/opencontainers/image-spec/specs-go/v1"
-	orasContent "oras.land/oras-go/v2/content"
-	orasMemoryStore "oras.land/oras-go/v2/content/memory"
+	orasContent "github.com/oras-project/oras-go/v3/content"
+	orasMemoryStore "github.com/oras-project/oras-go/v3/content/memory"
 )
 
 func TestGetterDecompressorsConsistent(t *testing.T) {
