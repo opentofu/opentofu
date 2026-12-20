@@ -196,7 +196,11 @@ optional _strip markers_ (`~`), immediately after the opening characters or
 immediately before the end. When a strip marker is present, the template
 sequence consumes all of the literal whitespace (spaces and newlines) either
 before the sequence (if the marker appears at the beginning) or after (if the
-marker appears at the end):
+marker appears at the end).
+
+In heredoc strings, whitespace spanning multiple lines may be split across
+multiple literal tokens. Since strip markers operate only on the immediately
+adjacent literal token, whitespace and newlines will remain in the result.
 
 ```hcl
 <<EOT
