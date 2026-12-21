@@ -5,6 +5,11 @@ The v1.12.x release series is supported until **February 1 2027**.
 ## 1.12.14
 
 SECURITY ADVISORIES:
+- Resolved [GHSA-3mc8-9hxh-qf8w](https://github.com/opentofu/opentofu/security/advisories/GHSA-3mc8-9hxh-qf8w)
+
+## 1.12.14
+
+SECURITY ADVISORIES:
 - Resolved [GHSA-6v8p-grxf-g7q5](https://github.com/opentofu/opentofu/security/advisories/GHSA-6v8p-grxf-g7q5)
 - Resolved CVE-2026-88922 and CVE-2026-19585 ([#4920](https://github.com/opentofu/opentofu/issues/4920))
 - Resolved CVE-2026-97053 ([#4960](https://github.com/opentofu/opentofu/pull/4960))
