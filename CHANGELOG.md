@@ -1,6 +1,11 @@
 The v1.13.x release series is supported until **August 1 2027**.
 
-## 1.13.13 (Unreleased)
+## 1.13.14 (Unreleased)
+
+## 1.13.13
+
+SECURITY ADVISORIES:
+- Resolved [GHSA-3mc8-9hxh-qf8w](https://github.com/opentofu/opentofu/security/advisories/GHSA-3mc8-9hxh-qf8w)
 
 ## 1.13.12
 
