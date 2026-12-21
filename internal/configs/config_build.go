@@ -80,7 +80,9 @@ func symbolLoader(ctx context.Context, parentPath addrs.Module, walker ModuleWal
 		// Decode source
 		var sourceAddrRaw string
 		diags := gohcl.DecodeExpression(call.Source, nil, &sourceAddrRaw)
-		sourceAddr, moreDiags := decodeSourceAddrRaw("symbol", sourceAddrRaw, call.VersionAttr != nil, call.Source.Range())
+		// NOTE: The sanitizeDir argument is intentionally nil here as symbol libraries do not allow static evaluation
+		// for module package sources.
+		sourceAddr, moreDiags := decodeSourceAddrRaw("symbol", sourceAddrRaw, call.VersionAttr != nil, call.Source.Range(), nil)
 		diags = diags.Extend(moreDiags)
 
 		// Decode version

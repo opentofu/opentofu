@@ -9,6 +9,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"path/filepath"
+	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
@@ -199,14 +202,94 @@ func (mc *ModuleCall) decodeStaticSource(ctx context.Context, eval *StaticEvalua
 	if !diags.HasErrors() {
 		// NOTE: This code was originally executed as part of decodeModuleBlock and is now deferred until we have the config merged and static context built
 		var moreDiags hcl.Diagnostics
-		mc.SourceAddr, moreDiags = decodeSourceAddrRaw("module", mc.SourceAddrRaw, mc.VersionAttr != nil, mc.Source.Range())
+		var sanitizeDir *string
+		if eval.cfg != nil && eval.cfg.PackageRoot != nil {
+			// If we are under a remote package root, we may need to apply additional refinements based
+			// on the caller's source dir.
+			sanitizeDir = new(eval.cfg.SourceDir)
+		}
+		mc.SourceAddr, moreDiags = decodeSourceAddrRaw("module", mc.SourceAddrRaw, mc.VersionAttr != nil, mc.Source.Range(), sanitizeDir)
 		diags = diags.Extend(moreDiags)
 	}
 
 	return diags
 }
 
-func decodeSourceAddrRaw(blockName string, sourceAddrRaw string, hasVersion bool, rng hcl.Range) (addrs.ModuleSource, hcl.Diagnostics) {
+func sanitizeSource(sourceAddr addrs.ModuleSource, fullPath, sanitizeDir string) (addrs.ModuleSource, error) {
+	givenPath, err := filepath.EvalSymlinks(fullPath)
+	if err != nil {
+		log.Printf("[DEBUG] Unable to follow module source %s: %s", fullPath, err.Error())
+		return sourceAddr, nil
+	}
+
+	rootPath, err := filepath.Abs(sanitizeDir)
+	if err != nil {
+		log.Printf("[DEBUG] Unable to determine absolute path %s: %s", sanitizeDir, err.Error())
+		return sourceAddr, nil
+	}
+	rootRelPath, err := filepath.Rel(rootPath, givenPath)
+	if err != nil {
+		log.Printf("[DEBUG] Unable to determine relative path %s -> %s: %s", rootPath, givenPath, err.Error())
+		return sourceAddr, nil
+	}
+	source := "./" + rootRelPath
+	log.Printf("[WARN] Rewriting module source path from %s to %s", sourceAddr.String(), source)
+	return addrs.ParseModuleSource(source)
+}
+
+func sanitizeRemoteSource(sourceAddr addrs.ModuleSource, sanitizeDir string) (addrs.ModuleSource, error) {
+	addr, ok := sourceAddr.(addrs.ModuleSourceRemote)
+	if !ok || addr.Subdir == "" {
+		// Not a remote module (local or registry), nothing to manipulate
+		// We intentionally have the Subdir check in here to limit the blast radius of
+		// the santiziation.  As this is chained with sanitizeLocalSource, any
+		// potential symlink outside of the the expected locations is handled via that path.
+		return sourceAddr, nil
+	}
+	packageAddr := addr.Package
+	pkgLoc := packageAddr.String()
+
+	filePrefix := "file://"
+	pkgLoc, hasPrefix := strings.CutPrefix(pkgLoc, filePrefix)
+	if !hasPrefix {
+		filePrefix = "file::" + filePrefix
+		pkgLoc, hasPrefix = strings.CutPrefix(pkgLoc, filePrefix)
+	}
+	if !hasPrefix {
+		return sourceAddr, nil
+	}
+
+	// If we have made it through the above checks, the only
+	// possible module source is a remote "file://" path with a Subdir.
+	// In practice we *DO NOT* expect anyone to be using this pattern
+	// where a remote module pulls in a "file://" remote module.
+	//
+	// In this scenario, we need to try to turn this into a proper relative path
+	// in order for the filepathForRoot security fix to hook it correctly.
+	//
+	// This has a small chance to break or confuse users that may hit this pattern,
+	// but in practice we think that this potential minor breakage is a valid
+	// trade off for the security we gain.
+	//
+	// Example source we are trying to manipulate:
+	// source = "/proc/self/root//proc/self/cwd/.terraform/modules/a/stage2"
+	// source = "file::/proc/self/root//proc/self/cwd/.terraform/modules/a/stage2"
+
+	log.Printf("[WARN] Detected absolute module source path from remote module caller %s", sourceAddr.String())
+
+	fullPath := filepath.Join(pkgLoc, addr.Subdir)
+	return sanitizeSource(sourceAddr, fullPath, sanitizeDir)
+}
+
+func sanitizeLocalSource(sourceAddr addrs.ModuleSource, sanitizeDir string) (addrs.ModuleSource, error) {
+	addr, ok := sourceAddr.(addrs.ModuleSourceLocal)
+	if !ok {
+		return sourceAddr, nil
+	}
+	return sanitizeSource(sourceAddr, filepath.Join(sanitizeDir, addr.String()), sanitizeDir)
+}
+
+func decodeSourceAddrRaw(blockName string, sourceAddrRaw string, hasVersion bool, rng hcl.Range, sanitizeDir *string) (addrs.ModuleSource, hcl.Diagnostics) {
 	var diags hcl.Diagnostics
 	var sourceAddr addrs.ModuleSource
 	var err error
@@ -214,6 +297,13 @@ func decodeSourceAddrRaw(blockName string, sourceAddrRaw string, hasVersion bool
 		sourceAddr, err = addrs.ParseModuleSourceRegistry(sourceAddrRaw)
 	} else {
 		sourceAddr, err = addrs.ParseModuleSource(sourceAddrRaw)
+
+		if err == nil && sanitizeDir != nil {
+			sourceAddr, err = sanitizeRemoteSource(sourceAddr, *sanitizeDir)
+			if err != nil {
+				sourceAddr, err = sanitizeLocalSource(sourceAddr, *sanitizeDir)
+			}
+		}
 	}
 	if err != nil {
 		// NOTE: We leave SourceAddr as nil for any situation where the
