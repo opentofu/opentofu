@@ -7,6 +7,7 @@ package configs
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -431,6 +432,109 @@ variable "path" {
 				if !strings.Contains(diags.Error(), tc.err) {
 					t.Errorf("expected %s, got %s", tc.err, diags.Error())
 				}
+			}
+		})
+	}
+}
+
+// Ensure that any remote absolute module source packages
+// with subdirs are relativeized where possible.  This is for
+// https://github.com/opentofu/opentofu/security/advisories/GHSA-7v4f-q534-2332
+// and ensures remote modules can't fake a remote module as local to bypass
+// security protections.
+func Test_sanitizeRemoteSource(t *testing.T) {
+	localDir := t.TempDir()
+	modulesDir := t.TempDir()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks are handled differently on windows systems")
+	}
+
+	other := "other"
+	otherInModules := filepath.Join(modulesDir, other)
+	if err := os.Mkdir(otherInModules, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name   string
+		source string
+		local  string
+		remote string
+	}{{
+		name:   "dir passthrough",
+		source: "./local",
+		local:  "./local",
+		remote: "./local",
+	}, {
+		name:   "abs dir passthrough",
+		source: localDir,
+		local:  "file://" + localDir,
+		remote: "file://" + localDir,
+	}, {
+		name:   "abs dir with subdir",
+		source: modulesDir + "//" + other,
+		// When part of a local module chain, we don't perform these module source rewrites
+		local: "file://" + modulesDir + "//" + other,
+		// When part of a remote module chain, we perform these module source rewrites
+		remote: "./" + other,
+	}, {
+		name:   "file1 abs dir with subdir",
+		source: "file://" + modulesDir + "//" + other,
+		// When part of a local module chain, we don't perform these module source rewrites
+		local: "file://" + modulesDir + "//" + other,
+		// When part of a remote module chain, we perform these module source rewrites
+		remote: "./" + other,
+	}, {
+		name:   "file2 abs dir with subdir",
+		source: "file::" + modulesDir + "//" + other,
+		// When part of a local module chain, we don't perform these module source rewrites
+		local: "file::file://" + modulesDir + "//" + other,
+		// When part of a remote module chain, we perform these module source rewrites
+		remote: "./" + other,
+	}, {
+		name:   "file3 abs dir with subdir",
+		source: "file::file://" + modulesDir + "//" + other,
+		// When part of a local module chain, we don't perform these module source rewrites
+		local: "file::file://" + modulesDir + "//" + other,
+		// When part of a remote module chain, we perform these module source rewrites
+		remote: "./" + other,
+	}, {
+		name:   "remote passthrough",
+		source: "s3://foo/bar//baz",
+		local:  "s3://foo/bar//baz",
+		remote: "s3://foo/bar//baz",
+	}}
+
+	for _, tc := range cases {
+		t.Run(tc.name+"(local)", func(t *testing.T) {
+			eval := NewStaticEvaluator(&Module{SourceDir: modulesDir}, RootModuleCallForTesting())
+			mc := &ModuleCall{
+				Source:        &hclsyntax.LiteralValueExpr{Val: cty.StringVal(tc.source)},
+				SourceAddrRaw: tc.source,
+			}
+			diags := mc.decodeStaticSource(t.Context(), eval)
+			if diags.HasErrors() {
+				t.Fatal(diags.Error())
+			}
+			src := mc.SourceAddr
+			if src.String() != tc.local {
+				t.Errorf("Expected %q, got %q", tc.local, src.String())
+			}
+		})
+		t.Run(tc.name+"(remote)", func(t *testing.T) {
+			eval := NewStaticEvaluator(&Module{SourceDir: modulesDir, PackageRoot: new(os.Root)}, RootModuleCallForTesting())
+			mc := &ModuleCall{
+				Source:        &hclsyntax.LiteralValueExpr{Val: cty.StringVal(tc.source)},
+				SourceAddrRaw: tc.source,
+			}
+			diags := mc.decodeStaticSource(t.Context(), eval)
+			if diags.HasErrors() {
+				t.Fatal(diags.Error())
+			}
+			src := mc.SourceAddr
+			if src.String() != tc.remote {
+				t.Errorf("Expected %q, got %q", tc.remote, src.String())
 			}
 		})
 	}
