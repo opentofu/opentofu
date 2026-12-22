@@ -33,10 +33,7 @@ import (
 type resourceInstanceObject struct {
 	// Addr is the unique address of this object.
 	//
-	// If an object's address is expected to change during the apply phase,
-	// such as if it's subject to "moved" blocks, then this returns the expected
-	// final address after the changes have been made. The address from the
-	// prior state is recorded in the PlannedChange object.
+	// This address reflects any applicable moves in the configuration.
 	//
 	// If the planned change has action [plans.CreateThenDelete] then the
 	// "old" object will be turned into a deposed object for the part of the
@@ -46,16 +43,21 @@ type resourceInstanceObject struct {
 	// [resourceInstanceObject].
 	Addr addrs.AbsResourceInstanceObject
 
-	PrevRoundAddr addrs.AbsResourceInstanceObject
+	// UnmovedStateAddress is the resource address prior to resolving
+	// moves in the input state.
+	UnmovedStateAddr addrs.AbsResourceInstanceObject
 
 	// UpgradedState is the previous state value after processing
 	// Upgrades and Moves.
-	UpgradedState *states.ResourceInstanceObjectFullSrc
-	UpgradedValue cty.Value
-	// UpgradedState is the upgraded state value after processing
-	// Refreshes. Will be nil if the object no-longer exists.
-	RefreshedState *states.ResourceInstanceObjectFullSrc
-	RefreshedValue cty.Value
+	UpgradedState    *states.ResourceInstanceObjectFullSrc
+	UpgradedValue    cty.Value
+	UpgradedIdentity cty.Value
+
+	// RefreshedState is the refrehsed state value after processing
+	// Refreshes. Will be nil if the object is no longer desired.
+	RefreshedState    *states.ResourceInstanceObjectFullSrc
+	RefreshedValue    cty.Value
+	RefreshedIdentity cty.Value
 
 	// PlannedChange is the change that the planning engine has decided for
 	// this resource instance object.

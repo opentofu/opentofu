@@ -26,7 +26,9 @@ import (
 // creates an in-memory snapshot of the configuration files used, which can
 // be later used to create a loader that may read only from this snapshot.
 func (l *loader) LoadConfigWithSnapshot(ctx context.Context, rootDir string, call configs.StaticModuleCall) (*configs.Config, *Snapshot, hcl.Diagnostics) {
-	rootMod, diags := l.parser.LoadConfigDir(rootDir)
+	// pkgRoot is always nil here because this is the root module which is
+	// always considered to be "locally-sourced" by definition.
+	rootMod, diags := l.parser.LoadConfigDir(rootDir, nil)
 	if rootMod == nil {
 		return nil, nil, diags
 	}

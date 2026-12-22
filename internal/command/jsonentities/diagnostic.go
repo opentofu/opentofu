@@ -522,7 +522,8 @@ func newDiagnosticSnippetValueDescription(val cty.Value, includeUnknown, include
 		case ty.IsCollectionType():
 			// If the unknown value has collection length refinements then we might at least
 			// be able to give some hints about the expected length.
-			valRng := val.Range()
+			unmarked, _ := val.Unmark()
+			valRng := unmarked.Range()
 			minLen := valRng.LengthLowerBound()
 			maxLen := valRng.LengthUpperBound()
 			const maxLimit = 1024 // (upper limit is just an arbitrary value to avoid showing distracting large numbers in the UI)
@@ -573,9 +574,9 @@ func compactValueStr(val cty.Value) string {
 		return "(ephemeral value)"
 	}
 
-	// val could have deprecated marks as well, so we want to
+	// val could have other non-display marks as well, so we want to
 	// unmark it first to eliminate the risk of panics.
-	val = marks.RemoveDeepDeprecated(val)
+	val, _ = val.Unmark()
 
 	// WARNING: We've only checked that the value isn't sensitive _shallowly_
 	// here, and so we must never show any element values from complex types

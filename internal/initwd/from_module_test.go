@@ -205,6 +205,7 @@ func TestDirFromModule_submodules(t *testing.T) {
 	if assertNoDiagnostics(t, tfdiags.Diagnostics{}.Append(loadDiags)) {
 		return
 	}
+	defer closeAllRoots(t, config) // to make sure the TempDir can be cleaned up on Windows systems
 	wantTraces := map[string]string{
 		"":                "in root module",
 		"child_a":         "in child_a module",
@@ -383,4 +384,17 @@ func TestDirFromModule_rel_submodules(t *testing.T) {
 		gotTraces[path] = varDesc
 	})
 	assertResultDeepEqual(t, gotTraces, wantTraces)
+}
+
+func closeAllRoots(t *testing.T, cfg *configs.Config) {
+	t.Helper()
+	if root := cfg.Module.PackageRoot; root != nil {
+		err := root.Close()
+		if err != nil {
+			t.Errorf("failed to close %s: %s", root.Name(), err)
+		}
+	}
+	for _, child := range cfg.Children {
+		closeAllRoots(t, child)
+	}
 }

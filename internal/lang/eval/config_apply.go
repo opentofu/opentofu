@@ -112,9 +112,15 @@ type applyingEvalGlue struct {
 // ResourceInstanceValue implements [evalglue.Glue].
 func (g *applyingEvalGlue) ResourceInstanceValue(ctx context.Context, ri *configgraph.ResourceInstance, cfgVal cty.Value, providerInst exprs.FromValue[*configgraph.ProviderInstance], _ addrs.Set[addrs.AbsResourceInstance]) (cty.Value, tfdiags.Diagnostics) {
 	if ri.Addr.Resource.Resource.Mode == addrs.EphemeralResourceMode {
+		if exprs.IsEvalError(cfgVal) {
+			// Early return due to error
+			return cty.DynamicVal, nil
+		}
+
 		providerInstAddr, _ := providerInst.Derive(func(pi *configgraph.ProviderInstance) (addrs.AbsProviderInstanceCorrect, error) {
 			return pi.Addr, nil
 		})
+
 		return g.providers.OpenEphemeralResourceInstance(ctx, ri.Addr, cfgVal, ri.Provider, providerInstAddr)
 	}
 
@@ -216,6 +222,7 @@ func (o *ApplyOracle) DesiredResourceInstance(ctx context.Context, addr addrs.Ab
 		Addr:                      inst.Addr,
 		ConfigVal:                 configVal,
 		RequiredResourceInstances: riDeps,
+		IgnoreChangesPaths:        inst.IgnoreChangesPaths,
 	}
 	return ret, diags
 }

@@ -36,6 +36,12 @@ Functions are evaluated during configuration parsing rather than at apply time,
 so this function can only be used with files that are already present on disk
 before OpenTofu takes any actions.
 
+:::note
+In [early evaluation](../expressions/early-evaluation.mdx) contexts such as
+module source addresses, this function is unavailable in modules installed from
+remote sources.
+:::
+
 ## Examples
 
 ```

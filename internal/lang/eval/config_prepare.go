@@ -16,6 +16,7 @@ import (
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/configgraph"
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/evalglue"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
+	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
@@ -30,6 +31,14 @@ import (
 // [grapheval.Worker].
 func (c *ConfigInstance) precheckedModuleInstance(ctx context.Context) (evalglue.CompiledModuleInstance, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
+
+	// FIXME: This codepath does not currently respect the rule that filesystem
+	// functions called from remote modules are only allowed to access files
+	// in the same module package they were loaded from. We MUST implement some
+	// equivalent of that here before we start using this codepath as part of
+	// "tofu init" to avoid reintroducing the security problem of remote modules
+	// being able to send the contents of arbitrary files from disk to a
+	// server they control as a side-effect of fetching a child module package.
 
 	internalGlue := &preparationGlue{
 		providers:    c.evalContext.Providers,
@@ -79,7 +88,12 @@ func (v *preparationGlue) ResourceInstanceValue(ctx context.Context, ri *configg
 		return cty.DynamicVal, diags
 	}
 
-	configValUnmarked, _ := configVal.UnmarkDeep()
+	if exprs.IsEvalError(configVal) {
+		// Early return due to error
+		return cty.DynamicVal, diags
+	}
+
+	configValUnmarked, configMarks := configVal.UnmarkDeepWithPaths()
 	validateDiags := v.providers.ValidateResourceConfig(ctx, ri.Provider, ri.Addr.Resource.Resource.Mode, ri.Addr.Resource.Resource.Type, configValUnmarked)
 	diags = diags.Append(validateDiags)
 	if diags.HasErrors() {
@@ -103,9 +117,14 @@ func (v *preparationGlue) ResourceInstanceValue(ctx context.Context, ri *configg
 	// it's not competing with other expensive work like performing transitive
 	// reduction on a dag, etc. The main problem seems to be that it allocates
 	// a _lot_ of temporary objects, and so there's lots of GC pressure.
-	proposed := objchange.ProposedNew(
-		schema.Block, cty.UnknownVal(schema.Block.ImpliedType()), configVal,
+	proposedUnmarked := objchange.ProposedNew(
+		schema.Block, cty.UnknownVal(schema.Block.ImpliedType()), configValUnmarked,
 	)
+
+	proposed := proposedUnmarked.MarkWithPaths(marks.CombinePathValueMarks(
+		configMarks,
+		schema.Block.ValueMarks(proposedUnmarked, nil, new(ri.Addr)),
+	))
 
 	// Handle provisioners validate
 	for _, prov := range ri.CreateProvisioners {

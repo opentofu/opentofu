@@ -13,3 +13,8 @@ that hashes the contents of a given file rather than a literal string.
 This is similar to `base64sha256(file(filename))`, but
 because [`file`](../../language/functions/file.mdx) accepts only UTF-8 text it cannot be used to
 create hashes for binary files.
+
+:::note
+In [early evaluation](../expressions/early-evaluation.mdx) contexts such as
+module source addresses, [this function is restricted in what it can access](../expressions/early-evaluation.mdx#filesystem-access-functions).
+:::

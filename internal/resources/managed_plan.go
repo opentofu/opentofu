@@ -17,6 +17,7 @@ import (
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/configs/configschema"
+	"github.com/opentofu/opentofu/internal/engine/contextstop"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/providers"
@@ -37,7 +38,10 @@ type ManagedResourceMoveStateRequest struct {
 }
 
 func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResourceMoveStateRequest, dispAddr addrs.AbsResourceInstanceObject) (*ManagedResourceStateWithIdentity, tfdiags.Diagnostics) {
-	var diags tfdiags.Diagnostics
+	diags := contextstop.CheckStop(ctx)
+	if diags.HasErrors() {
+		return nil, diags
+	}
 
 	providerSchema := rt.client.GetProviderSchema(ctx)
 	if !providerSchema.ServerCapabilities.MoveResourceState {
@@ -80,7 +84,7 @@ func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResour
 		moveReq.SourceIdentitySchemaVersion = *req.IdentitySchemaVersion
 	}
 	resp := rt.client.MoveResourceState(ctx, moveReq)
-	diags = diags.Append(resp.Diagnostics)
+	diags = diags.Append(resp.Diagnostics, contextstop.CheckStop(ctx))
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -94,7 +98,7 @@ func (rt *ManagedResourceType) MoveState(ctx context.Context, req *ManagedResour
 
 	targetValue = targetValue.MarkWithPaths(marks.CombinePathValueMarks(
 		req.ValueMarks,
-		schema.Block.ValueMarks(targetValue, nil, nil),
+		schema.Block.ValueMarks(targetValue, nil, new(dispAddr.InstanceAddr)),
 	))
 
 	return &ManagedResourceStateWithIdentity{
@@ -117,7 +121,10 @@ type ManagedResourceUpgradeStateRequest struct {
 }
 
 func (rt *ManagedResourceType) UpgradeState(ctx context.Context, req *ManagedResourceUpgradeStateRequest, dispAddr addrs.AbsResourceInstanceObject) (*ManagedResourceStateWithIdentity, tfdiags.Diagnostics) {
-	var diags tfdiags.Diagnostics
+	diags := contextstop.CheckStop(ctx)
+	if diags.HasErrors() {
+		return nil, diags
+	}
 
 	schema, moreDiags := rt.LoadSchema(ctx)
 	diags = diags.Append(moreDiags)
@@ -164,7 +171,7 @@ func (rt *ManagedResourceType) UpgradeState(ctx context.Context, req *ManagedRes
 		RawStateJSON: req.ValueJSON,
 	}
 	upgradeResp := rt.client.UpgradeResourceState(ctx, upgradeReq)
-	diags = diags.Append(upgradeResp.Diagnostics)
+	diags = diags.Append(upgradeResp.Diagnostics, contextstop.CheckStop(ctx))
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -178,7 +185,7 @@ func (rt *ManagedResourceType) UpgradeState(ctx context.Context, req *ManagedRes
 
 	upgradedValue = upgradedValue.MarkWithPaths(marks.CombinePathValueMarks(
 		req.ValueMarks,
-		schema.Block.ValueMarks(upgradedValue, nil, nil),
+		schema.Block.ValueMarks(upgradedValue, nil, new(dispAddr.InstanceAddr)),
 	))
 
 	var newIdentity cty.Value
@@ -272,12 +279,15 @@ func (rt *ManagedResourceType) ImportState(ctx context.Context, req *ManagedReso
 	if diags.HasErrors() {
 		return nil, diags
 	}
-
+	diags = diags.Append(contextstop.CheckStop(ctx))
+	if diags.HasErrors() {
+		return nil, diags
+	}
 	resp := rt.client.ImportResourceState(ctx, providers.ImportResourceStateRequest{
 		TypeName: rt.typeName,
 		Target:   req.Target,
 	})
-	diags = diags.Append(resp.Diagnostics)
+	diags = diags.Append(resp.Diagnostics, contextstop.CheckStop(ctx))
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -347,7 +357,7 @@ func (rt *ManagedResourceType) ImportState(ctx context.Context, req *ManagedReso
 
 	importedValue = importedValue.MarkWithPaths(marks.CombinePathValueMarks(
 		req.ConfigValueMarks,
-		schema.Block.ValueMarks(importedValue, nil, nil),
+		schema.Block.ValueMarks(importedValue, nil, new(dispAddr.InstanceAddr)),
 	))
 
 	return &ManagedResourceStateWithIdentity{
@@ -378,8 +388,13 @@ func (rt *ManagedResourceType) RefreshState(ctx context.Context, req *ManagedRes
 		PriorIdentity: req.Identity,
 	}
 
+	diags = diags.Append(contextstop.CheckStop(ctx))
+	if diags.HasErrors() {
+		return nil, diags
+	}
+
 	resp := rt.client.ReadResource(ctx, providerReq)
-	diags = diags.Append(resp.Diagnostics)
+	diags = diags.Append(resp.Diagnostics, contextstop.CheckStop(ctx))
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -430,7 +445,7 @@ func (rt *ManagedResourceType) RefreshState(ctx context.Context, req *ManagedRes
 	// previous value to preserve user-marked values, for example: someone passing a sensitive arg to a non-sensitive
 	// prop on a resource
 	// Deprecated marks are not added here (..., nil, false)
-	marks := marks.CombinePathValueMarks(priorPaths, schema.Block.ValueMarks(newState, nil, nil))
+	marks := marks.CombinePathValueMarks(priorPaths, schema.Block.ValueMarks(newState, nil, new(dispAddr.InstanceAddr)))
 	newState = newState.MarkWithPaths(marks)
 
 	return &ManagedResourceStateWithIdentity{
@@ -471,11 +486,12 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 	}
 	ty := schema.Block.ImpliedType().WithoutOptionalAttributesDeep()
 
-	var currentVal, desiredVal cty.Value
+	var currentVal, currentIdentity, desiredVal cty.Value
 	var currentPrivate []byte
 	if req.Current.Value != cty.NilVal {
 		currentVal = req.Current.Value
 		currentPrivate = req.Current.Private
+		currentIdentity = req.Current.Identity
 	} else {
 		currentVal = cty.NullVal(ty)
 	}
@@ -506,17 +522,24 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 		proposedValUnmarked = cty.NullVal(ty)
 	}
 
+	diags = diags.Append(contextstop.CheckStop(ctx))
+	if diags.HasErrors() {
+		return nil, diags
+	}
+
 	var resp providers.PlanResourceChangeResponse
 	if !desiredValUnmarked.IsNull() || rt.providerCanPlanDestroy(ctx) {
 		resp = rt.client.PlanResourceChange(ctx, providers.PlanResourceChangeRequest{
 			TypeName:         rt.typeName,
 			PriorState:       currentValUnmarked,
 			PriorPrivate:     currentPrivate,
+			PriorIdentity:    currentIdentity,
 			Config:           desiredValUnmarked,
 			ProposedNewState: proposedValUnmarked,
 		})
-		diags = diags.Append(resp.Diagnostics)
-		if resp.Diagnostics.HasErrors() {
+		stopDiags := contextstop.CheckStop(ctx)
+		diags = diags.Append(resp.Diagnostics, stopDiags)
+		if resp.Diagnostics.HasErrors() || stopDiags.HasErrors() {
 			return nil, diags
 		}
 	} else {
@@ -527,6 +550,7 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 
 	plannedValUnmarked := resp.PlannedState
 	plannedPrivate := resp.PlannedPrivate
+	plannedIdentity := resp.PlannedIdentity
 	if errs := objchange.AssertPlanValid(schema.Block, currentValUnmarked, desiredValUnmarked, plannedValUnmarked); len(errs) > 0 {
 		if resp.LegacyTypeSystem {
 			// The shimming of the old type system in the legacy SDK is not precise
@@ -595,7 +619,7 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 
 	plannedVal := plannedValUnmarked.MarkWithPaths(marks.CombinePathValueMarks(
 		desiredMarks,
-		schema.Block.ValueMarks(plannedValUnmarked, nil, nil),
+		schema.Block.ValueMarks(plannedValUnmarked, nil, new(dispAddr.InstanceAddr)),
 	))
 
 	// This mark is needed for data resources downstream, which
@@ -603,15 +627,15 @@ func (rt *ManagedResourceType) PlanChanges(ctx context.Context, req *ManagedReso
 	plannedVal = objchange.MarkPendingChanges(schema.Block, currentVal, plannedVal, dispAddr.InstanceAddr)
 
 	return &ManagedResourcePlanResponse{
-		Current: ValueWithPrivate{
+		Current: ManagedResourceStateWithIdentity{ValueWithPrivate{
 			Value:   currentVal,
 			Private: currentPrivate,
-		},
+		}, currentIdentity},
 		DesiredValue: desiredVal,
-		Planned: ValueWithPrivate{
+		Planned: ManagedResourceStateWithIdentity{ValueWithPrivate{
 			Value:   plannedVal,
 			Private: plannedPrivate,
-		},
+		}, plannedIdentity},
 		RequiresReplace: requiresReplace,
 	}, diags
 }
@@ -680,8 +704,8 @@ type ManagedResourcePlanRequest struct {
 	// operation.
 	//
 	// When planning to create a new object, this should be set to the zero
-	// value of [ValueWithPrivate].
-	Current ValueWithPrivate
+	// value of [ManagedResourceStateWithIdentity].
+	Current ManagedResourceStateWithIdentity
 
 	// DesiredValue is a value representing the desired state for the
 	// object, which is typically the result of evaluating the arguments
@@ -709,7 +733,7 @@ type ManagedResourcePlanResponse struct {
 	// Current echoes back the value given in the corresponding request field,
 	// possibly with some normalization such as transforming an absent value
 	// into null.
-	Current ValueWithPrivate
+	Current ManagedResourceStateWithIdentity
 
 	// DesiredValue echoes back the value  given in the corresponding request
 	// field, possibly with some normalization such as transforming an absent
@@ -736,7 +760,7 @@ type ManagedResourcePlanResponse struct {
 	// the request's "Current" value to determine whether any changes are
 	// actually needed, taking no action at all if this value equals the
 	// current value.
-	Planned ValueWithPrivate
+	Planned ManagedResourceStateWithIdentity
 
 	// RequiresReplace describes paths within the planned value whose changes
 	// require this change to be handled as a "replace" rather than as an

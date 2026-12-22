@@ -40,7 +40,7 @@ func TestParserLoadConfigDirSuccess(t *testing.T) {
 			parser := NewParser(nil)
 			path := filepath.Join("testdata/valid-modules", name)
 
-			mod, diags := parser.LoadConfigDir(path)
+			mod, diags := parser.LoadConfigDir(path, nil)
 			if len(diags) != 0 {
 				t.Errorf("unexpected diagnostics")
 				for _, diag := range diags {
@@ -79,7 +79,7 @@ func TestParserLoadConfigDirSuccess(t *testing.T) {
 				"mod/" + name: string(src),
 			})
 
-			mod, diags := parser.LoadConfigDir("mod")
+			mod, diags := parser.LoadConfigDir("mod", nil)
 			if mod != nil {
 				call := NewStaticModuleCall(addrs.RootModule, hcl.Range{},
 					func(v *Variable) (cty.Value, hcl.Diagnostics) {
@@ -184,7 +184,7 @@ func TestParserLoadConfigDirFailure(t *testing.T) {
 			parser := NewParser(nil)
 			path := filepath.Join("testdata/invalid-modules", name)
 
-			mod, diags := parser.LoadConfigDir(path)
+			mod, diags := parser.LoadConfigDir(path, nil)
 			diags = diags.Extend(mod.Finalize(symlib.EmptyTable, RootModuleCallForTesting()))
 			if !diags.HasErrors() {
 				t.Errorf("no errors; want at least one")
@@ -214,7 +214,7 @@ func TestParserLoadConfigDirFailure(t *testing.T) {
 				"mod/" + name: string(src),
 			})
 
-			mod, diags := parser.LoadConfigDir("mod")
+			mod, diags := parser.LoadConfigDir("mod", nil)
 			diags = diags.Extend(mod.Finalize(symlib.EmptyTable, RootModuleCallForTesting()))
 			if !diags.HasErrors() {
 				t.Errorf("no errors; want at least one")

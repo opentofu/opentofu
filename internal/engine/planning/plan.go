@@ -17,6 +17,7 @@ import (
 	"github.com/opentofu/opentofu/internal/collections"
 	"github.com/opentofu/opentofu/internal/engine/plugins"
 	"github.com/opentofu/opentofu/internal/lang/eval"
+	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/logging"
@@ -92,10 +93,20 @@ func finalizePlan(ctx context.Context, intermediate *planContextResult, provider
 	upgradedStateSync := intermediate.PrevRoundState.DeepCopy().SyncWrapper()
 	refreshedStateSync := intermediate.PrevRoundState.DeepCopy().SyncWrapper()
 
+	refreshedStateSync.DiscardCheckResults()
+
+	// We made an intentional architecural decision that the plan phase is completely
+	// responsible for updates to the prior state. This allows the apply phase to
+	// only be concerned about changes between prior state and new state.
 	for _, obj := range intermediate.ResourceInstanceObjects.All() {
-		writeAddr := obj.PrevRoundAddr
+		// Handle remove from old address
+		if !obj.Addr.Equal(obj.UnmovedStateAddr) {
+			upgradedStateSync.RemoveResourceInstanceObjectFull(obj.UnmovedStateAddr, obj.ProviderInst)
+			refreshedStateSync.RemoveResourceInstanceObjectFull(obj.UnmovedStateAddr, obj.ProviderInst)
+		}
+
 		if obj.UpgradedState != nil {
-			upgradedStateSync.SetResourceInstanceObjectFull(writeAddr, obj.UpgradedState)
+			upgradedStateSync.SetResourceInstanceObjectFull(obj.Addr, obj.UpgradedState)
 		}
 		if obj.RefreshedState != nil {
 			// There are some weird quirks in the old runtime that we are replicating here
@@ -121,9 +132,10 @@ func finalizePlan(ctx context.Context, intermediate *planContextResult, provider
 			obj.RefreshedState.Dependencies = slices.Collect(dependencies.All())
 			obj.RefreshedState.ConfigDependencies = slices.Collect(configDependencies.All())
 
-			refreshedStateSync.SetResourceInstanceObjectFull(writeAddr, obj.RefreshedState)
+			refreshedStateSync.SetResourceInstanceObjectFull(obj.Addr, obj.RefreshedState)
+			// Handle potential old moved addr
 		} else {
-			refreshedStateSync.RemoveResourceInstanceObjectFull(writeAddr, obj.ProviderInst)
+			refreshedStateSync.RemoveResourceInstanceObjectFull(obj.Addr, obj.ProviderInst)
 		}
 	}
 
@@ -135,12 +147,17 @@ func finalizePlan(ctx context.Context, intermediate *planContextResult, provider
 	refreshedOutputs := refreshedState.EnsureModule(addrs.RootModuleInstance).OutputValues
 	clear(refreshedOutputs)
 	for k, v := range intermediate.RootOutput.Current {
-		if v.Value.IsKnown() {
-			unmarkedVal, _ := v.Value.UnmarkDeep()
+		// TODO unify this with the apply engine
+		if v.Value.IsWhollyKnown() {
+			if v.Value.IsNull() {
+				// Not saved
+				continue
+			}
+			unmarkedVal, valMarks := v.Value.UnmarkDeep()
 			refreshedOutputs[k] = &states.OutputValue{
-				Addr:  addrs.AbsOutputValue{OutputValue: addrs.OutputValue{Name: k}},
-				Value: unmarkedVal,
-				// TODO Sensitive  bool
+				Addr:      addrs.AbsOutputValue{OutputValue: addrs.OutputValue{Name: k}},
+				Value:     unmarkedVal,
+				Sensitive: valMarks.Has(marks.Sensitive),
 				// TODO Deprecated string
 			}
 		} else if prev, ok := upgradedOutputs[k]; ok {
@@ -241,7 +258,6 @@ func finalizePlan(ctx context.Context, intermediate *planContextResult, provider
 	}
 
 	return &plans.Plan{
-		UIMode:       plans.NormalMode, // TODO: [PlanChanges] needs something analogous to [tofu.PlanOpts] for planning mode/options
 		Changes:      changes,
 		PrevRunState: upgradedState,
 		PriorState:   refreshedState,
@@ -327,6 +343,10 @@ func buildPlanChanges(
 	for name, out := range rootOutput.Current {
 		value := withoutDriftMarks(out.Value)
 		if derivedFromDeferredVal(value) {
+			continue
+		}
+
+		if exprs.HasEvalErrors(value) {
 			continue
 		}
 

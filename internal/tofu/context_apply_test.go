@@ -209,6 +209,17 @@ func TestContext2Apply_stop(t *testing.T) {
 		{"PostApply", "indefinite.foo"},
 		{"PostStateUpdate", ""},
 	}
+
+	if experimentalRuntimeEnabled() {
+		// the new runtime has a slightly different hook-call ordering
+		wantEvents = []*testHookCall{
+			{"PreDiff", "indefinite.foo"},
+			{"PostDiff", "indefinite.foo"},
+			{"PreApply", "indefinite.foo"},
+			{"PostStateUpdate", ""},
+			{"PostApply", "indefinite.foo"},
+		}
+	}
 	// The "Stopping" event gets sent to the hook asynchronously from the others
 	// because it is triggered in the ctx.Stop call above, rather than from
 	// the goroutine where ctx.Apply was running, and therefore it doesn't
@@ -1992,13 +2003,20 @@ func TestContext2Apply_cancel(t *testing.T) {
 
 	for _, d := range applyDiags {
 		desc := d.Description()
-		if desc.Summary != "execution halted" {
+		if strings.ToLower(desc.Summary) != "execution halted" {
 			t.Fatalf("unexpected error: %v", applyDiags.Err())
 		}
 	}
 
 	actual := strings.TrimSpace(state.String())
 	expected := strings.TrimSpace(testTofuApplyCancelStr)
+
+	// If the new runtime is enabled, the halt is checked
+	// immediately after the provider run; tainting the resource
+	// which was halted during apply is in fact the appropriate response
+	if experimentalRuntimeEnabled() {
+		expected = strings.TrimSpace(testTofuApplyCancelNewRuntimeStr)
+	}
 	if actual != expected {
 		t.Fatalf("wrong result\n\ngot:\n%s\n\nwant:\n%s", actual, expected)
 	}
@@ -2078,18 +2096,31 @@ func TestContext2Apply_cancelBlock(t *testing.T) {
 
 	for _, d := range applyDiags {
 		desc := d.Description()
-		if desc.Summary != "execution halted" {
+		if strings.ToLower(desc.Summary) != "execution halted" {
 			t.Fatalf("unexpected error: %v", applyDiags.Err())
 		}
 	}
 
-	checkStateString(t, state, `
+	// If the new runtime is enabled, the halt is checked
+	// immediately after the provider run; tainting the resource
+	// which was halted during apply is in fact the appropriate response
+	if experimentalRuntimeEnabled() {
+		checkStateString(t, state, `
+aws_instance.foo: (tainted)
+  ID = foo
+  provider = provider["registry.opentofu.org/hashicorp/aws"]
+  num = 2
+  type = aws_instance
+		`)
+	} else {
+		checkStateString(t, state, `
 aws_instance.foo:
   ID = foo
   provider = provider["registry.opentofu.org/hashicorp/aws"]
   num = 2
   type = aws_instance
-	`)
+		`)
+	}
 }
 
 func TestContext2Apply_cancelProvisioner(t *testing.T) {
@@ -2156,7 +2187,7 @@ func TestContext2Apply_cancelProvisioner(t *testing.T) {
 
 	for _, d := range applyDiags {
 		desc := d.Description()
-		if desc.Summary != "execution halted" {
+		if strings.ToLower(desc.Summary) != "execution halted" {
 			t.Fatalf("unexpected error: %v", applyDiags.Err())
 		}
 	}

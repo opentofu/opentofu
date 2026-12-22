@@ -513,7 +513,7 @@ module as long as it is in the _same_ package.
 
 ## Support for Variable and Local Evaluation
 
-As projects grow in complexity and requirements, it is prudent to consider using locals and variables in the module source and version fields.
+Module source addresses are expressions subject to [early evaluation](../expressions/early-evaluation.mdx).
 
 Many organizations utilize the mono-repo pattern for modules:
 ```hcl
@@ -531,7 +531,3 @@ module "compute" {
 }
 ```
 It is quite easy to then update the version for a patch release, or to switch to a fork of the repository.
-
-:::note
-The source and version fields may not contain any references to data in the state or provider defined functions. All values must be able to be resolved during `tofu init` before the state is available.
-:::

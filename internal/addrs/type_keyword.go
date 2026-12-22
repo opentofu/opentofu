@@ -22,10 +22,10 @@ type TypeKeyword string
 var _ Referenceable = TypeKeyword("")
 var _ UniqueKey = TypeKeyword("")
 
-// isTypeKeyword returns true if the given symbol is one that, if appearing as
+// IsTypeKeyword returns true if the given symbol is one that, if appearing as
 // the first and only step of an HCL traversal, should be considered to
 // represent a type rather than a value.
-func isTypeKeyword(symbol string) bool {
+func IsTypeKeyword(symbol string) bool {
 	switch symbol {
 	// The following is expected to cover all of the keywords that the type
 	// expression parser recognizes as if they were symbol table traversals.
