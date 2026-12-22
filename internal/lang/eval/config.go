@@ -153,7 +153,7 @@ func CollectRootModuleOutputs(ctx context.Context, rootModuleInstance evalglue.C
 	outputsVal, _ := rootModuleInstance.ResultValuer(ctx).Value(ctx)
 
 	result := RootModuleOutputs{}
-	for key, val := range outputsVal.AsValueMap() {
+	for key, val := range outputsVal.Value.AsValueMap() {
 		deps := addrs.MakeSet[addrs.AbsResourceInstance]()
 		for dep := range configgraph.ContributingResourceInstances(val) {
 			deps.Add(dep.Addr)
