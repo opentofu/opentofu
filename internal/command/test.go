@@ -173,6 +173,12 @@ func (c TestCommand) Execute(args *arguments.Test, view views.Test) int {
 		return 1
 	}
 
+	testsOnly, err := configs.IsTestsOnlyDir(".")
+	if err != nil {
+		diags = diags.Append(err)
+		view.Diagnostics(nil, nil, diags)
+	}
+
 	// Don't use encryption during testing
 	ctx = encryption.ContextWithEncryption(ctx, encryption.Disabled())
 
@@ -212,6 +218,8 @@ func (c TestCommand) Execute(args *arguments.Test, view views.Test) int {
 		Stopped:   false,
 
 		Verbose: args.Verbose,
+
+		ModuleOnlyTests: testsOnly,
 	}
 
 	view.Abstract(&suite)
@@ -302,6 +310,10 @@ type TestSuiteRunner struct {
 
 	// Verbose tells the runner to print out plan files during each test run.
 	Verbose bool
+
+	// ModuleOnlyTests indicates that there are no config files so all
+	// tests must include a module declaration.
+	ModuleOnlyTests bool
 }
 
 func (runner *TestSuiteRunner) Start(ctx context.Context) {
@@ -370,6 +382,18 @@ func (runner *TestFileRunner) ExecuteTestFile(ctx context.Context, file *modulet
 			// execute tests. Instead, we mark all remaining run blocks as
 			// skipped.
 			run.Status = moduletest.Skip
+			continue
+		}
+
+		if runner.Suite.ModuleOnlyTests && run.Config.ConfigUnderTest == nil {
+			run.Status = moduletest.Error
+			runner.Suite.Suite.Status = moduletest.Fail
+			run.Diagnostics = run.Diagnostics.Append(&hcl.Diagnostic{
+				Severity: hcl.DiagError,
+				Summary:  "Invalid test run",
+				Detail:   "No main module present in this directory, so all tests must contain a module declaration.",
+				Subject:  run.Config.DeclRange.Ptr(),
+			})
 			continue
 		}
 
