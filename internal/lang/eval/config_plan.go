@@ -36,6 +36,10 @@ type PlanGlue interface {
 	// prior state) separately as each of the "Plan*Orphans" methods are
 	// called to report what exists in the desired state.
 	PlanDesiredResourceInstance(ctx context.Context, inst *DesiredResourceInstance) (cty.Value, tfdiags.Diagnostics)
+
+	// ConfiguredFunction builds a hcl function for the given ProviderFunction
+	// and configured provider address.
+	ConfiguredFunction(ctx context.Context, pf addrs.ProviderFunction, provider addrs.AbsProviderInstanceCorrect, rng hcl.Range) (function.Function, tfdiags.Diagnostics)
 }
 
 // DrivePlanning uses this configuration instance to drive forward a planning
@@ -71,43 +75,13 @@ func (c *ConfigInstance) BuildPlanningOracle(ctx context.Context, glue PlanGlue)
 	evalGlue := &planningEvalGlue{
 		oracle:         oracle,
 		planEngineGlue: glue,
+		providers:      c.evalContext.Providers,
 	}
 
 	oracle.root, diags = c.newRootModuleInstance(ctx, evalGlue)
 	if diags.HasErrors() {
 		return nil, ctx, diags
 	}
-
-	oracle.providers = newManagedProviders(c.evalContext.Providers, func(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (cty.Value, tfdiags.Diagnostics) {
-		ctx = grapheval.ContextWithNewWorker(ctx)
-
-		providerInst := evalglue.ProviderInstance(ctx, oracle.root, addr)
-		if providerInst == nil {
-			// This suggests that the provider instance has an invalid
-			// configuration. The main diagnostics for that get returned by
-			// another channel but also return an error, so we just return
-			// nil to prompt the caller to generate its own error saying that
-			// whatever operation the provider was going to be used for cannot
-			// be performed.
-			//
-			// FIXME: This currently doesn't handle the case where there's
-			// an orphan or deposed resource instance object in the previous
-			// run state referring to a provider instance whose configuration
-			// was originally just implied to be empty by the existence of
-			// some resource elsewhere in the configuration. Removing all
-			// desired resource instances for such an implied provider when
-			// there's still at least one object tracked in the state causes
-			// us to return nil, here, whereas we ought to somehow attempt
-			// to perform the implicit empty configuration behavior in that
-			// case too.
-			return cty.NilVal, nil
-		}
-		// We ignore diagnostics here because the CheckAll tree walk should collect
-		// them when it visits the provider instance, and so they'll emerge through
-		// a different path.
-		configVal, _ := providerInst.ConfigValue(ctx)
-		return configgraph.PrepareOutgoingValue(configVal), nil
-	})
 
 	return oracle, ctx, diags
 }
@@ -131,6 +105,7 @@ type planningEvalGlue struct {
 	// planning engine when it called [ConfigInstance.DrivePlanning].
 	planEngineGlue PlanGlue
 	oracle         *PlanningOracle
+	providers      Providers
 }
 
 var _ evalglue.Glue = (*planningEvalGlue)(nil)
@@ -138,10 +113,9 @@ var _ evalglue.Glue = (*planningEvalGlue)(nil)
 // ProviderFunction implements evalglue.Glue.
 func (p *planningEvalGlue) ProviderFunction(ctx context.Context, provider addrs.Provider, providerInst exprs.FromValue[*configgraph.ProviderInstance], pf addrs.ProviderFunction, rng hcl.Range) (function.Function, tfdiags.Diagnostics) {
 	if providerInst, ok := providerInst.ValueOk(); ok {
-		return p.oracle.providers.ConfiguredFunction(ctx, providerInst.Addr, pf, rng)
+		return p.planEngineGlue.ConfiguredFunction(ctx, pf, providerInst.Addr, rng)
 	}
-
-	return p.oracle.providers.BuildFunction(ctx, provider, pf, false, rng)
+	return p.providers.BuildFunction(ctx, provider, pf, false, rng)
 }
 
 // ResourceInstanceValue implements evalglue.Glue.
@@ -157,21 +131,6 @@ func (p *planningEvalGlue) ResourceInstanceValue(ctx context.Context, ri *config
 		RequiredResourceInstances: riDeps,
 		IgnoreChangesPaths:        ri.IgnoreChangesPaths,
 		ReplaceTriggeredBy:        ri.ReplaceTriggeredBy,
-	}
-
-	if desired.Addr.Resource.Resource.Mode == addrs.EphemeralResourceMode {
-		if exprs.IsEvalError(configVal) {
-			// Early return due to error
-			return cty.DynamicVal, nil
-		}
-
-		providerInstAddr, _ := providerInst.Derive(func(pi *configgraph.ProviderInstance) (addrs.AbsProviderInstanceCorrect, error) {
-			return pi.Addr, nil
-		})
-		return p.oracle.providers.OpenEphemeralResourceInstance(
-			ctx, desired.Addr, desired.ConfigVal,
-			ri.Provider, providerInstAddr,
-		)
 	}
 
 	ret, moreDiags := p.planEngineGlue.PlanDesiredResourceInstance(ctx, desired)
