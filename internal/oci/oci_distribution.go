@@ -12,12 +12,14 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 
-	orasRemote "oras.land/oras-go/v2/registry/remote"
-	orasAuth "oras.land/oras-go/v2/registry/remote/auth"
-	orasCreds "oras.land/oras-go/v2/registry/remote/credentials"
-	orasCredsTrace "oras.land/oras-go/v2/registry/remote/credentials/trace"
+	orasRemote "github.com/oras-project/oras-go/v3/registry/remote"
+	orasAuth "github.com/oras-project/oras-go/v3/registry/remote/auth"
+	orasCreds "github.com/oras-project/oras-go/v3/registry/remote/credentials"
+	orasCredsTrace "github.com/oras-project/oras-go/v3/registry/remote/credentials/trace"
+	orasProperties "github.com/oras-project/oras-go/v3/registry/remote/properties"
 
 	"github.com/opentofu/opentofu/internal/command/cliconfig/ociauthconfig"
 	"github.com/opentofu/opentofu/internal/getmodules"
@@ -143,21 +145,23 @@ func getOCIRepositoryORASClient(ctx context.Context, registryDomain, repositoryN
 	}
 	return &orasAuth.Client{
 		Client: httpclient.New(ctx), // the underlying HTTP client to use, preconfigured with OpenTofu's User-Agent string
-		Credential: func(ctx context.Context, hostport string) (orasAuth.Credential, error) {
-			if hostport != registryDomain {
+		CredentialFunc: func(ctx context.Context, resource orasProperties.Resource) (orasCreds.Credential, error) {
+			// ORAS normalizes the registry hostname to lowercase, so the
+			// comparison must be case-insensitive.
+			if !strings.EqualFold(resource.Registry, registryDomain) {
 				// We should not send the credentials we selected to any registry
 				// other than the one they were configured for.
-				return orasAuth.EmptyCredential, nil
+				return orasCreds.EmptyCredential, nil
 			}
 			if credSource == nil {
-				return orasAuth.EmptyCredential, nil
+				return orasCreds.EmptyCredential, nil
 			}
 			creds, err := credSource.Credentials(ctx, ociCredentialsLookupEnv{})
 			if ociauthconfig.IsCredentialsNotFoundError(err) {
-				return orasAuth.EmptyCredential, nil
+				return orasCreds.EmptyCredential, nil
 			}
 			if err != nil {
-				return orasAuth.Credential{}, err
+				return orasCreds.Credential{}, err
 			}
 			return creds.ToORASCredential(), nil
 		},
@@ -234,7 +238,7 @@ func (o ociCredentialsLookupEnv) QueryDockerCredentialHelper(ctx context.Context
 		return Result{}, fmt.Errorf("%q credential helper failed: %w", helperName, err)
 	}
 	if creds.AccessToken != "" || creds.RefreshToken != "" {
-		// A little awkward: orasAuth.Credential is a more general type than
+		// A little awkward: orasCreds.Credential is a more general type than
 		// what the Docker credential helper needs: it has fields for OAuth-style
 		// credentials even though the credential helper protocol only supports
 		// username/password style. So for completeness/robustness we check
