@@ -69,6 +69,25 @@ func (v Value) Derive(fn func(cty.Value) (cty.Value, tfdiags.Diagnostics)) Value
 	return v
 }
 
+func (v Value) Contextualize(diag *hcl.Diagnostic) *hcl.Diagnostic {
+	if diag.Subject == nil {
+		var rng *hcl.Range
+		if v.SourceRange != nil {
+			rng = v.SourceRange.ToHCL().Ptr()
+		}
+		diag.Subject = rng
+	}
+
+	if diag.Expression == nil {
+		diag.Expression = v.Expression
+	}
+	if diag.EvalContext == nil {
+		diag.EvalContext = v.EvalContext
+	}
+
+	return diag
+}
+
 func (v Value) NewDiagnostic(severity hcl.DiagnosticSeverity, summary, detail string) *hcl.Diagnostic {
 	var rng *hcl.Range
 	if v.SourceRange != nil {

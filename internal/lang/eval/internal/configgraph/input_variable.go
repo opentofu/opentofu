@@ -125,21 +125,15 @@ func (i *InputVariable) value(ctx context.Context) exprs.Value {
 		finalV = finalV.Derive(func(v cty.Value) (cty.Value, tfdiags.Diagnostics) {
 			validationMarks, diags := CheckAllRules(ctx,
 				i.CompileValidationRules(ctx, finalV.Value),
-				func(ruleDeclRange tfdiags.SourceRange, status checks.Status, errMsg string) tfdiags.Diagnostics {
+				func(packed exprs.Value, status checks.Status, errMsg string) tfdiags.Diagnostics {
 					checks.ReportCheckInContext(ctx, i.Addr, addrs.InputValidation, status, errMsg)
 					var diags tfdiags.Diagnostics
 					if status == checks.StatusFail {
-						var srcRange *hcl.Range
-						valueRange := i.ValueSourceRange()
-						if valueRange != nil {
-							srcRange = valueRange.ToHCL().Ptr()
-						}
-						diags = diags.Append(&hcl.Diagnostic{
+						diags = diags.Append(packed.Contextualize(&hcl.Diagnostic{
 							Severity: checks.SeverityFromContext(ctx, i.Addr).ToHCL(),
 							Summary:  "Invalid value for variable",
-							Detail:   fmt.Sprintf("%s\n\nThis problem was reported by the validation rule at %s.", errMsg, ruleDeclRange.StartString()),
-							Subject:  srcRange,
-						})
+							Detail:   errMsg,
+						}))
 					}
 					return diags
 				},
