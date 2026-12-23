@@ -97,7 +97,7 @@ func (m *ModuleCallInstance) InputsValue(ctx context.Context) (cty.Value, tfdiag
 	// can coalesce around a single call to m.Glue.ValidateInputs, which is
 	// likely to cause a provider RPC request.
 	return m.validatedInputs.Do(ctx, func(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-		inputsVal, diags := m.InputsValuer.Value(ctx)
+		inputsVal, diags := m.InputsValuer.Value(ctx).Unpack()
 		if diags.HasErrors() {
 			return cty.DynamicVal, diags
 		}
@@ -119,7 +119,7 @@ func (m *ModuleCallInstance) InputsValue(ctx context.Context) (cty.Value, tfdiag
 }
 
 // Value implements exprs.Valuer.
-func (m *ModuleCallInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (m *ModuleCallInstance) Value(ctx context.Context) exprs.Value {
 	ctx = withDebugAddr(ctx, m.ModuleInstanceAddr, "Value")
 	// The actual result value is decided by our caller, which is expected
 	// to know how to actually find, compile, and evaluate the target module.
@@ -140,7 +140,7 @@ func (m *ModuleCallInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diag
 	// allowing resource instances to depend on other instances of the same
 	// resource, so the complexity of making that work would pay off in at least
 	// two different ways.
-	return exprs.EvalResult(m.Glue.OutputsValue(ctx))
+	return m.Glue.OutputsValue(ctx)
 }
 
 // ValueSourceRange implements exprs.Valuer.

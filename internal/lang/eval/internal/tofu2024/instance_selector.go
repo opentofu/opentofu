@@ -83,7 +83,7 @@ func compileInstanceSelectorCount(_ context.Context, addr fmt.Stringer, countVal
 		selectInstances: func(ctx context.Context) (exprs.FromValue[configgraph.InstancesSeq], tfdiags.Diagnostics) {
 			var count int
 
-			countVal, diags := countValuer.Value(ctx)
+			countVal, diags := countValuer.Value(ctx).Unpack()
 			if diags.HasErrors() {
 				return exprs.Unknown[configgraph.InstancesSeq](), diags
 			}
@@ -173,7 +173,7 @@ func compileInstanceSelectorEnabled(_ context.Context, addr fmt.Stringer, enable
 		sourceRange: nil,
 		selectInstances: func(ctx context.Context) (exprs.FromValue[configgraph.InstancesSeq], tfdiags.Diagnostics) {
 			var enabled bool
-			enabledVal, diags := enabledValuer.Value(ctx)
+			enabledVal, diags := enabledValuer.Value(ctx).Unpack()
 			if diags.HasErrors() {
 				return exprs.Unknown[configgraph.InstancesSeq](), diags
 			}
@@ -263,7 +263,7 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 		selectInstances: func(ctx context.Context) (exprs.FromValue[configgraph.InstancesSeq], tfdiags.Diagnostics) {
 			const errSummary = "Invalid for_each argument"
 
-			rawVal, diags := forEachValuer.Value(ctx)
+			rawVal, diags := forEachValuer.Value(ctx).Unpack()
 			if diags.HasErrors() {
 				return exprs.Unknown[configgraph.InstancesSeq](), diags
 			}

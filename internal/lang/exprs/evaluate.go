@@ -30,14 +30,17 @@ import (
 // trying to interpret them as HCL templates, and so switching to or from
 // a nil scope is typically a breaking change for what's allowed in a
 // particular position.
-func Evaluate(ctx context.Context, what Evalable, scope Scope) (cty.Value, tfdiags.Diagnostics) {
+func Evaluate(ctx context.Context, what Evalable, scope Scope) Value {
 	hclCtx, diags := buildHCLEvalContext(ctx, what, scope)
 	if diags.HasErrors() {
-		return cty.DynamicVal.Mark(EvalError), diags
+		return Value{
+			Value:       cty.DynamicVal,
+			Diagnostics: diags,
+			SourceRange: new(what.EvalableSourceRange()),
+		}
 	}
-	val, moreDiags := what.Evaluate(ctx, hclCtx)
-	diags = diags.Append(moreDiags)
-	return EvalResult(val, diags)
+	val := what.Evaluate(ctx, hclCtx)
+	return val.Append(diags)
 }
 
 func buildHCLEvalContext(ctx context.Context, what Evalable, scope Scope) (*hcl.EvalContext, tfdiags.Diagnostics) {
@@ -169,7 +172,7 @@ func valuesForSymbolTableTempNodes(ctx context.Context, symbols map[string]*symb
 			// because the definition of Valuer requires that Value must
 			// always return some reasonable placeholder value to use even
 			// when an error occurs.
-			val, _ := node.val.Value(ctx)
+			val, _ := node.val.Value(ctx).Unpack()
 			ret[name] = val
 			continue
 		}

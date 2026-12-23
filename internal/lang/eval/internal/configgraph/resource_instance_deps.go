@@ -108,9 +108,10 @@ func PrepareOutgoingValue(v cty.Value) cty.Value {
 // provider is allowed to decide results of other attributes based on anything
 // in the configuration and so we must conservatively assume that all parts
 // of the result could be derived from any part of the config.
-func prepareResourceInstanceResult(resultVal cty.Value, thisRI *ResourceInstance, configVal cty.Value) cty.Value {
+func prepareResourceInstanceResult(resultVal exprs.Value, thisRI *ResourceInstance, configVal exprs.Value) exprs.Value {
 	v := resultVal.Mark(NewResourceInstanceMark(thisRI))
-	for ri := range ContributingResourceInstances(configVal) {
+	// TODO the rest of this is not needed
+	for ri := range ContributingResourceInstances(configVal.Value) {
 		v = v.Mark(NewResourceInstanceMark(ri))
 	}
 	// TODO: We need to transfer certain other marks from the configVal too,

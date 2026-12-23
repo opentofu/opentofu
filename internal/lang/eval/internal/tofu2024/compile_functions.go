@@ -61,7 +61,7 @@ func compileProviderFunctions(
 			return fn, diags
 		}
 
-		pv, moreDiags := providers(ctx, localAddr).Value(ctx)
+		pv, moreDiags := providers(ctx, localAddr).Value(ctx).Unpack()
 		diags = diags.Append(moreDiags)
 		if diags.HasErrors() {
 			return fn, diags

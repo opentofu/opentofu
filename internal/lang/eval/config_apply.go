@@ -87,7 +87,7 @@ func (c *ConfigInstance) ApplyOracle(ctx context.Context, glue ApplyGlue) (*Appl
 			// we should be using exactly the same configuration source code now.
 			return cty.DynamicVal, tfdiags.New(fmt.Errorf("missing configuration for %s", addr))
 		}
-		v, diags := inst.ConfigValue(ctx)
+		v, diags := inst.ConfigValue(ctx).Unpack()
 		return configgraph.PrepareOutgoingValue(v), diags
 
 	})
@@ -210,7 +210,7 @@ func (o *ApplyOracle) DesiredResourceInstance(ctx context.Context, addr addrs.Ab
 	// the planning codepath and so not reachable from here. For now this is
 	// just a minimal stub giving just enough for the incomplete apply engine
 	// to do its work.
-	configVal, moreDiags := inst.ConfigValue(ctx)
+	configVal, moreDiags := inst.ConfigValue(ctx).Unpack()
 	diags = diags.Append(moreDiags)
 
 	riDeps := addrs.MakeSet[addrs.AbsResourceInstance]()

@@ -302,76 +302,68 @@ func (s *sidechannelProviderInstanceRefValuer) StaticCheckTraversal(traversal hc
 }
 
 // Value implements exprs.Valuer.
-func (s *sidechannelProviderInstanceRefValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (s *sidechannelProviderInstanceRefValuer) Value(ctx context.Context) exprs.Value {
 	return s.value(ctx, true)
 }
 
 // value allows us to only check the "last" provider in the lookup chain for missing key value expressions.
-func (s *sidechannelProviderInstanceRefValuer) value(ctx context.Context, directProviderReferenceRequired bool) (cty.Value, tfdiags.Diagnostics) {
-	var firstVal cty.Value
-	var diags tfdiags.Diagnostics
+func (s *sidechannelProviderInstanceRefValuer) value(ctx context.Context, directProviderReferenceRequired bool) exprs.Value {
+	var firstVal exprs.Value
 	if sideChannelProvider, ok := s.mainValuer.(*sidechannelProviderInstanceRefValuer); ok {
-		firstVal, diags = sideChannelProvider.value(ctx, false)
+		firstVal = sideChannelProvider.value(ctx, false)
 	} else {
-		firstVal, diags = s.mainValuer.Value(ctx)
+		firstVal = s.mainValuer.Value(ctx)
 	}
-	if diags.HasErrors() {
-		return exprs.AsEvalError(cty.DynamicVal), diags
+	if firstVal.HasErrors() {
+		return firstVal.Set(cty.DynamicVal)
 	}
 
 	firstTy := firstVal.Type()
 	if configgraph.IsProviderInstanceRefType(firstTy) {
 		if s.instanceKeyValuer != nil {
-			diags = diags.Append(&hcl.Diagnostic{
+			return firstVal.Set(cty.DynamicVal).Append(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Invalid provider instance reference",
 				Detail:   fmt.Sprintf("Provider configuration %s does not use for_each, so a reference to it must not include an instance key.", s.localAddr),
 				Subject:  s.sourceRange,
 			})
-			return exprs.AsEvalError(cty.DynamicVal), diags
 		}
-		return firstVal, diags
+		return firstVal
 	} else if firstTy.IsObjectType() {
 		if s.instanceKeyValuer == nil {
 			if directProviderReferenceRequired {
 				// Configuration error, user did not specify a key expression where required
-				diags = diags.Append(&hcl.Diagnostic{
+				return firstVal.Set(cty.DynamicVal).Append(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  "Invalid provider instance reference",
 					Detail:   fmt.Sprintf("Provider configuration %s uses for_each, so a reference to it must specify which instance to select using syntax like %s[\"example\"].", s.localAddr, s.localAddr),
 					Subject:  s.sourceRange,
 				})
-				return exprs.AsEvalError(cty.DynamicVal), diags
 			}
-			return firstVal, diags
+			return firstVal
 		}
-		keyVal, moreDiags := s.instanceKeyValuer.Value(ctx)
-		diags = diags.Append(moreDiags)
-		if moreDiags.HasErrors() {
-			return exprs.AsEvalError(cty.DynamicVal), diags
+		keyVal := s.instanceKeyValuer.Value(ctx)
+		firstVal = firstVal.Append(keyVal.Diagnostics)
+		if firstVal.HasErrors() {
+			return firstVal
 		}
 		// We'll use HCL's "index" implementation here so that it'll treat
 		// things the same way as HCL would normally treat its index operator
 		// in a dynamic expression context, and return the same errors we're
 		// familiar with.
-		finalVal, hclDiags := hcl.Index(firstVal, keyVal, configgraph.MaybeHCLSourceRange(s.instanceKeyValuer.ValueSourceRange()))
-		diags = diags.Append(hclDiags)
-		if hclDiags.HasErrors() {
-			return exprs.AsEvalError(cty.DynamicVal), diags
-		}
-		return finalVal, diags
+		finalVal, hclDiags := hcl.Index(firstVal.Value, keyVal.Value, configgraph.MaybeHCLSourceRange(s.instanceKeyValuer.ValueSourceRange()))
+		return firstVal.Append(hclDiags).Set(finalVal).SetIfError(cty.DynamicVal)
 	} else {
 		// In this weird sidechannel land, firstVal should be either a single
 		// provider instance reference or an object caused by using for_each
 		// in the provider config block. Anything else represents a bug in
 		// whatever built s.mainValuer.
-		diags = diags.Append(&hcl.Diagnostic{
+		return firstVal.Set(cty.DynamicVal).Append(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Invalid provider instance reference",
 			Detail:   fmt.Sprintf("The provider reference expression %s produced %#v instead of a provider reference. This is a bug in OpenTofu.", s.localAddr, firstTy),
 			Subject:  s.sourceRange,
 		})
-		return exprs.AsEvalError(cty.DynamicVal), diags
 
 	}
 }

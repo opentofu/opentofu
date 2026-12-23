@@ -18,7 +18,6 @@ import (
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/checks"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
-	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
@@ -51,7 +50,7 @@ type InputVariable struct {
 	//
 	// The given context has the values needed to support potentially evaluating
 	// other expressions inside the callback.
-	FinalizeValue func(context.Context, cty.Value) (cty.Value, tfdiags.Diagnostics)
+	FinalizeValue func(context.Context, exprs.Value) exprs.Value
 
 	// Validation rules are user-defined checks that must succeed for the
 	// final value to be considered valid for use in downstream expressions.
@@ -68,7 +67,7 @@ type InputVariable struct {
 	// re-running whatever logic is behind the [InputVariable.FinalizeValue]
 	// implementation, which might involve side-effects that could produce
 	// different results
-	valueOnce grapheval.Once[cty.Value]
+	valueOnce exprs.OnceValue
 }
 
 var _ exprs.Valuer = (*InputVariable)(nil)
@@ -87,88 +86,79 @@ func (i *InputVariable) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Di
 }
 
 // Value implements exprs.Valuer.
-func (i *InputVariable) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (i *InputVariable) Value(ctx context.Context) exprs.Value {
 	ctx = withDebugAddr(ctx, i.Addr, "Value")
-	return i.valueOnce.Do(ctx, func(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-		return i.value(ctx)
-	}, i.ValueSourceRange(), "Value of %s", i.Addr)
+	return i.valueOnce.Do(ctx, i.value, i.ValueSourceRange(), "Value of %s", i.Addr)
 }
-func (i *InputVariable) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-	var diags tfdiags.Diagnostics
-
-	rawV, moreDiags := i.RawValue.Value(ctx)
-	diags = diags.Append(moreDiags)
+func (i *InputVariable) value(ctx context.Context) exprs.Value {
+	rawV := i.RawValue.Value(ctx)
 	if i.TargetDefaults != nil {
-		rawV = i.TargetDefaults.Apply(rawV)
+		rawV = rawV.DeriveValue(i.TargetDefaults.Apply)
 	}
-	finalV, err := convert.Convert(rawV, i.TargetType)
-	if err != nil {
-		diags = diags.Append(&hcl.Diagnostic{
-			Severity: hcl.DiagError,
-			Summary:  "Invalid value for input variable",
-			Detail:   fmt.Sprintf("Unsuitable value for variable %q: %s.", i.Addr.Variable.Name, tfdiags.FormatError(err)),
-			Subject:  MaybeHCLSourceRange(i.ValueSourceRange()),
-		})
-		finalV = exprs.AsEvalError(cty.UnknownVal(i.TargetType.WithoutOptionalAttributesDeep()))
-	}
+	finalV := rawV.Derive(func(v cty.Value) (cty.Value, tfdiags.Diagnostics) {
+		finalV, err := convert.Convert(v, i.TargetType)
+		if err != nil {
+			return cty.UnknownVal(i.TargetType.WithoutOptionalAttributesDeep()),
+				tfdiags.New(rawV.NewDiagnostic(
+					hcl.DiagError,
+					"Invalid value for input variable",
+					fmt.Sprintf("Unsuitable value for variable %q: %s.", i.Addr.Variable.Name, tfdiags.FormatError(err)),
+				))
+		}
+		return finalV, nil
+	})
 
 	// Apply any language-edition-specific transforms or checks to the value
 	// before we handle the author-provided validation rules, so that they
 	// are always validating the final form of the value.
 	if i.FinalizeValue != nil {
-		finalV, moreDiags = i.FinalizeValue(ctx, finalV)
-		diags = diags.Append(moreDiags)
-		if moreDiags.HasErrors() {
-			// If finalization failed then the result is likely to be something
-			// surprising to any author-provided validation rules, and so we'll
-			// proceed with an unknown value of the expected type meaning we
-			// can still catch static-type-related problems in the validation
-			// rules but won't trigger confusing additional responses to
-			// whatever was wrong with finalV.
-			finalV = exprs.AsEvalError(cty.UnknownVal(i.TargetType.WithoutOptionalAttributesDeep()))
-		}
+		finalV = i.FinalizeValue(ctx, finalV)
 	}
 
 	// Pending changes do not propagate through input vars
 	// See TestContext2Plan_dataReferencesResourceIndirectly
-	finalV = objchange.RemovePendingChangesMark(finalV)
+	finalV = finalV.DeriveValue(objchange.RemovePendingChangesMark)
 
 	// Once we have our converted and prepared value we can finally compile
 	// the validation rules against it and then check them.
-	var validationMarks cty.ValueMarks
 	if i.CompileValidationRules != nil {
-		validationMarks, moreDiags = CheckAllRules(ctx,
-			i.CompileValidationRules(ctx, finalV),
-			func(ruleDeclRange tfdiags.SourceRange, status checks.Status, errMsg string) tfdiags.Diagnostics {
-				checks.ReportCheckInContext(ctx, i.Addr, addrs.InputValidation, status, errMsg)
-				var diags tfdiags.Diagnostics
-				if status == checks.StatusFail {
-					var srcRange *hcl.Range
-					valueRange := i.ValueSourceRange()
-					if valueRange != nil {
-						srcRange = valueRange.ToHCL().Ptr()
+		finalV = finalV.Derive(func(v cty.Value) (cty.Value, tfdiags.Diagnostics) {
+			validationMarks, diags := CheckAllRules(ctx,
+				i.CompileValidationRules(ctx, finalV.Value),
+				func(ruleDeclRange tfdiags.SourceRange, status checks.Status, errMsg string) tfdiags.Diagnostics {
+					checks.ReportCheckInContext(ctx, i.Addr, addrs.InputValidation, status, errMsg)
+					var diags tfdiags.Diagnostics
+					if status == checks.StatusFail {
+						var srcRange *hcl.Range
+						valueRange := i.ValueSourceRange()
+						if valueRange != nil {
+							srcRange = valueRange.ToHCL().Ptr()
+						}
+						diags = diags.Append(&hcl.Diagnostic{
+							Severity: checks.SeverityFromContext(ctx, i.Addr).ToHCL(),
+							Summary:  "Invalid value for variable",
+							Detail:   fmt.Sprintf("%s\n\nThis problem was reported by the validation rule at %s.", errMsg, ruleDeclRange.StartString()),
+							Subject:  srcRange,
+						})
 					}
-					diags = diags.Append(&hcl.Diagnostic{
-						Severity: checks.SeverityFromContext(ctx, i.Addr).ToHCL(),
-						Summary:  "Invalid value for variable",
-						Detail:   fmt.Sprintf("%s\n\nThis problem was reported by the validation rule at %s.", errMsg, ruleDeclRange.StartString()),
-						Subject:  srcRange,
-					})
-				}
-				return diags
-			},
-		)
-		diags = diags.Append(moreDiags)
+					return diags
+				},
+			)
+
+			return v.WithMarks(validationMarks), diags
+		})
 	}
 
-	if diags.HasErrors() {
+	if finalV.HasErrors() {
 		// If we found any problems then we'll use an unknown result of the
 		// expected type so that downstream expressions will only report
 		// new problems and not consequences of the problems we already
 		// reported.
-		finalV = exprs.AsEvalError(cty.UnknownVal(i.TargetType.WithoutOptionalAttributesDeep())).WithMarks(validationMarks)
+		finalV = finalV.DeriveValue(func(v cty.Value) cty.Value {
+			return cty.UnknownVal(i.TargetType.WithoutOptionalAttributesDeep()).WithSameMarks(v)
+		})
 	}
-	return finalV.WithMarks(validationMarks), diags
+	return finalV
 }
 
 // ValueSourceRange implements exprs.Valuer.

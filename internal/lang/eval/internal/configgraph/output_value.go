@@ -17,7 +17,6 @@ import (
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
-	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/tfdiags"
@@ -53,7 +52,7 @@ type OutputValue struct {
 	// ephemeral regardless of whether the associated raw value was ephemeral.
 	ForceEphemeral bool
 
-	valueOnce grapheval.Once[cty.Value]
+	valueOnce exprs.OnceValue
 }
 
 var _ exprs.Valuer = (*OutputValue)(nil)
@@ -82,8 +81,11 @@ func (o *OutputValue) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diag
 }
 
 // Value implements exprs.Valuer.
-func (o *OutputValue) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-	return o.valueOnce.Do(ctx, o.value, o.ValueSourceRange(), "Value of %s", o.Addr)
+func (o *OutputValue) Value(ctx context.Context) exprs.Value {
+	return o.valueOnce.Do(ctx, func(ctx context.Context) exprs.Value {
+		val, diags := o.value(ctx)
+		return exprs.ValuePack(val, diags, o.ValueSourceRange())
+	}, o.ValueSourceRange(), "Value of %s", o.Addr)
 }
 func (o *OutputValue) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, o.Addr, "Value")
@@ -101,10 +103,10 @@ func (o *OutputValue) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics
 	if diags.HasErrors() {
 		// If the preconditions caused at least one error then we must
 		// not proceed any further.
-		return exprs.AsEvalError(cty.UnknownVal(o.TargetType.WithoutOptionalAttributesDeep())).WithMarks(preconditionMarks), diags
+		return cty.UnknownVal(o.TargetType.WithoutOptionalAttributesDeep()).WithMarks(preconditionMarks), diags
 	}
 
-	rawV, moreDiags := o.RawValue.Value(ctx)
+	rawV, moreDiags := o.RawValue.Value(ctx).Unpack()
 	diags = diags.Append(moreDiags)
 	if o.TargetDefaults != nil {
 		rawV = o.TargetDefaults.Apply(rawV)
@@ -117,7 +119,7 @@ func (o *OutputValue) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics
 			Detail:   fmt.Sprintf("Unsuitable value for output value %q: %s.", o.Addr.OutputValue.Name, tfdiags.FormatError(err)),
 			Subject:  MaybeHCLSourceRange(o.ValueSourceRange()),
 		})
-		finalV = exprs.AsEvalError(cty.UnknownVal(o.TargetType.WithoutOptionalAttributesDeep())).WithMarks(preconditionMarks)
+		finalV = cty.UnknownVal(o.TargetType.WithoutOptionalAttributesDeep()).WithMarks(preconditionMarks)
 	}
 
 	// Pending changes do not propagate through output vals

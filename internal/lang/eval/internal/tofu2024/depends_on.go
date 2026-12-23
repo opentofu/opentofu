@@ -110,7 +110,7 @@ func (do dependsOn) Marks(ctx context.Context) (cty.ValueMarks, tfdiags.Diagnost
 		return nil, nil
 	}
 
-	v, diags := do.valuer.Value(ctx)
+	v, diags := do.valuer.Value(ctx).Unpack()
 	var ret cty.ValueMarks
 	if v != cty.NilVal {
 		_, ret = v.UnmarkDeep()
@@ -124,7 +124,7 @@ type dependsOnValuer struct {
 }
 
 // Value implements [exprs.Valuer].
-func (d *dependsOnValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (d *dependsOnValuer) Value(ctx context.Context) exprs.Value {
 	var diags tfdiags.Diagnostics
 
 	marks := make(cty.ValueMarks)
@@ -133,7 +133,7 @@ func (d *dependsOnValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnos
 	// We'll now ask all of our nested valuers for their value and collect up
 	// whatever marks they have to use for our overall return value.
 	for _, item := range d.items {
-		itemV, moreDiags := item.Value(ctx)
+		itemV, moreDiags := item.Value(ctx).Unpack()
 		diags = diags.Append(moreDiags)
 		_, moreMarks := itemV.UnmarkDeep()
 		maps.Copy(marks, moreMarks)
@@ -148,7 +148,7 @@ func (d *dependsOnValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnos
 
 	// The caller is expected to discard everything except the marks from our
 	// result and so we'll just return a null value carrying the marks.
-	return cty.NullVal(cty.DynamicPseudoType).WithMarks(marks), diags
+	return exprs.ValuePack(cty.NullVal(cty.DynamicPseudoType).WithMarks(marks), diags, nil)
 }
 
 // ValueSourceRange implements [exprs.Valuer].
@@ -282,7 +282,7 @@ type dependsOnModuleCallItemValuer struct {
 }
 
 // Value implements [exprs.Valuer].
-func (v dependsOnModuleCallItemValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (v dependsOnModuleCallItemValuer) Value(ctx context.Context) exprs.Value {
 	marks := make(cty.ValueMarks)
 	for resourceInst := range moduleCallResourceInstancesDeep(ctx, v.scope, v.addr) {
 		if resourceInst.NestedCheckAddr != nil {
@@ -292,7 +292,7 @@ func (v dependsOnModuleCallItemValuer) Value(ctx context.Context) (cty.Value, tf
 		mark := configgraph.NewResourceInstanceMark(resourceInst)
 		marks[mark] = struct{}{}
 	}
-	return cty.NullVal(cty.DynamicPseudoType).WithMarks(marks), nil
+	return exprs.ValuePack(cty.NullVal(cty.DynamicPseudoType).WithMarks(marks), nil, nil)
 }
 
 // ValueSourceRange implements [exprs.Valuer].
@@ -314,13 +314,13 @@ type dependsOnModuleCallInstanceItemValuer struct {
 }
 
 // Value implements [exprs.Valuer].
-func (v dependsOnModuleCallInstanceItemValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (v dependsOnModuleCallInstanceItemValuer) Value(ctx context.Context) exprs.Value {
 	marks := make(cty.ValueMarks)
 	for resourceInst := range moduleCallInstanceResourceInstancesDeep(ctx, v.scope, v.addr) {
 		mark := configgraph.NewResourceInstanceMark(resourceInst)
 		marks[mark] = struct{}{}
 	}
-	return cty.NullVal(cty.DynamicPseudoType).WithMarks(marks), nil
+	return exprs.ValuePack(cty.NullVal(cty.DynamicPseudoType).WithMarks(marks), nil, nil)
 }
 
 // ValueSourceRange implements [exprs.Valuer].

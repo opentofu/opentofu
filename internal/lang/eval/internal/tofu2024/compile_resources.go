@@ -304,7 +304,7 @@ func compileModuleInstanceResource(
 						continue
 					}
 
-					refVal, refValDiags := exprs.NewClosure(exprs.EvalableHCLExpression(expr), localScope).Value(ctx)
+					refVal, refValDiags := exprs.NewClosure(exprs.EvalableHCLExpression(expr), localScope).Value(ctx).Unpack()
 					diags = diags.Append(refValDiags)
 					if refValDiags.HasErrors() {
 						// TODO are these errors good enough or should we replace them with something better?

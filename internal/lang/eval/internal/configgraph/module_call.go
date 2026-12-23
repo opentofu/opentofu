@@ -88,7 +88,7 @@ type ModuleCall struct {
 
 	// valueResult ensures that we only compute the value of the resource once.
 	// This is primarilly a performance optimization.
-	valueResult grapheval.Once[cty.Value]
+	valueResult exprs.OnceValue
 }
 
 var _ exprs.Valuer = (*ModuleCall)(nil)
@@ -117,9 +117,9 @@ func (c *ModuleCall) SourceArguments(ctx context.Context) (exprs.FromValue[Modul
 	ctx = withDebugAddr(ctx, c.Addr, "SourceArguments")
 	var diags tfdiags.Diagnostics
 
-	sourceVal, moreDiags := c.SourceAddrValuer.Value(ctx)
+	sourceVal, moreDiags := c.SourceAddrValuer.Value(ctx).Unpack()
 	diags = diags.Append(moreDiags)
-	versionVal, moreDiags := c.VersionConstraintValuer.Value(ctx)
+	versionVal, moreDiags := c.VersionConstraintValuer.Value(ctx).Unpack()
 	diags = diags.Append(moreDiags)
 	if diags.HasErrors() {
 		// Not even valid enough to try anything else.
@@ -294,8 +294,11 @@ func (c *ModuleCall) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagn
 }
 
 // Value implements exprs.Valuer.
-func (c *ModuleCall) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-	return c.valueResult.Do(ctx, c.value, &c.DeclRange, "Value of %s", c.Addr)
+func (c *ModuleCall) Value(ctx context.Context) exprs.Value {
+	return c.valueResult.Do(ctx, func(ctx context.Context) exprs.Value {
+		v, diags := c.value(ctx)
+		return exprs.ValuePack(v, diags, &c.DeclRange)
+	}, &c.DeclRange, "Value of %s", c.Addr)
 }
 func (c *ModuleCall) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, c.Addr, "Value")
@@ -333,7 +336,7 @@ func (c *ModuleCall) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics)
 		// dependency cycle, then it won't produce any result at all, but we
 		// still want to let the diagnostics propagate upwards so that the
 		// error gets reported.
-		return exprs.AsEvalError(cty.DynamicVal), diags
+		return cty.DynamicVal, diags
 	}
 	return valueForInstances(ctx, selection).WithMarks(sourceMarks), diags
 }

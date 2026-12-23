@@ -12,7 +12,6 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
-	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 	"github.com/zclconf/go-cty/cty"
 )
@@ -41,9 +40,9 @@ type ProviderInstance struct {
 	// which takes the result of ConfigValuer and potentially returns additional
 	// diagnostics typically based on validation logic built in to the provider
 	// itself.
-	ValidateConfig func(context.Context, cty.Value) tfdiags.Diagnostics
+	ValidateConfig func(context.Context, exprs.Value) tfdiags.Diagnostics
 
-	validatedConfig grapheval.Once[cty.Value]
+	validatedConfig exprs.OnceValue
 }
 
 var _ exprs.Valuer = (*ProviderInstance)(nil)
@@ -63,7 +62,7 @@ func (p *ProviderInstance) StaticCheckTraversal(traversal hcl.Traversal) tfdiags
 }
 
 // Value implements exprs.Valuer.
-func (p *ProviderInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (p *ProviderInstance) Value(ctx context.Context) exprs.Value {
 	ctx = withDebugAddr(ctx, p.Addr, "Value")
 	// The value for a provider instance as used in expressions is just an
 	// opaque reference to this object represented as a cty capsule type,
@@ -91,7 +90,7 @@ func (p *ProviderInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagno
 	for ri := range ContributingResourceInstances(configVal) {
 		ret = ret.Mark(NewResourceInstanceMark(ri))
 	}
-	return ret, nil
+	return exprs.ValuePack(ret, nil, nil)
 }
 
 // ConfigValue returns an object representing the configuration that should
@@ -100,22 +99,19 @@ func (p *ProviderInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagno
 // This value should not bt exposed for references from expressions elsewhere
 // in the configuration. The result is considered private to the provider
 // process that is configured with it.
-func (p *ProviderInstance) ConfigValue(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (p *ProviderInstance) ConfigValue(ctx context.Context) exprs.Value {
 	ctx = withDebugAddr(ctx, p.Addr, "ConfigValue")
 	// We use a "Once" here to coalesce to just one ValidateConfig call per
 	// ProviderInstance object, even when multiple callers ask for the
 	// configuration for this instance.
-	return p.validatedConfig.Do(ctx, func(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-		v, diags := p.ConfigValuer.Value(ctx)
-		if diags.HasErrors() {
-			return cty.DynamicVal, diags
+	return p.validatedConfig.Do(ctx, func(ctx context.Context) exprs.Value {
+		v := p.ConfigValuer.Value(ctx)
+		if v.HasErrors() {
+			return v
 		}
-		moreDiags := p.ValidateConfig(ctx, v)
-		diags = diags.Append(moreDiags)
-		if diags.HasErrors() {
-			return cty.DynamicVal, diags
-		}
-		return v, diags
+		v = v.Append(p.ValidateConfig(ctx, v))
+		v = v.SetIfError(cty.DynamicVal)
+		return v
 	}, p.ConfigValuer.ValueSourceRange(), "Configured Value for %s", p.Addr)
 }
 
@@ -157,8 +153,7 @@ func (p *ProviderInstance) CheckAll(ctx context.Context) tfdiags.Diagnostics {
 	// We also need to directly check the ConfigValue method, because diags
 	// from there do not propagate through Value.
 	cg.CheckDiagsFunc(ctx, func(ctx context.Context) tfdiags.Diagnostics {
-		_, diags := p.ConfigValue(ctx)
-		return diags
+		return p.ConfigValue(ctx).Diagnostics
 	})
 	return cg.Complete(ctx)
 }

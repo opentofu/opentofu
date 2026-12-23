@@ -100,7 +100,7 @@ func (p *ProviderConfig) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.D
 }
 
 // Value implements exprs.Valuer.
-func (p *ProviderConfig) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (p *ProviderConfig) Value(ctx context.Context) exprs.Value {
 	ctx = withDebugAddr(ctx, p.Addr, "Value")
 	selection, diags := p.decideInstances(ctx)
 	if diags.HasErrors() && selection == nil {
@@ -108,9 +108,9 @@ func (p *ProviderConfig) Value(ctx context.Context) (cty.Value, tfdiags.Diagnost
 		// dependency cycle, then it won't produce any result at all, but we
 		// still want to let the diagnostics propagate upwards so that the
 		// error gets reported.
-		return exprs.AsEvalError(cty.DynamicVal), diags
+		return exprs.ValuePack(cty.DynamicVal, diags, &p.DeclRange)
 	}
-	return valueForInstances(ctx, selection), diags
+	return exprs.ValuePack(valueForInstances(ctx, selection), diags, &p.DeclRange)
 }
 
 // ValueSourceRange implements exprs.Valuer.

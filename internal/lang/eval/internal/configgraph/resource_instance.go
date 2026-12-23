@@ -16,7 +16,6 @@ import (
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
-	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/resources"
 	"github.com/opentofu/opentofu/internal/tfdiags"
@@ -120,7 +119,7 @@ type ResourceInstance struct {
 	// re-running whatever logic is behind the [ResourceInstance.Glue]
 	// implementation, which might involve side-effects that could produce
 	// different results
-	valueOnce grapheval.Once[cty.Value]
+	valueOnce exprs.OnceValue
 }
 
 // ResourceInstanceAttributePath describes a (possibly empty) attribute path
@@ -147,7 +146,7 @@ func (ri *ResourceInstance) StaticCheckTraversal(traversal hcl.Traversal) tfdiag
 // ConfigValue returns the object value representing the for this resource
 // instance, which should be used to represent the "desired state" when planning
 // changes to this resource instance.
-func (ri *ResourceInstance) ConfigValue(ctx context.Context) (v cty.Value, diags tfdiags.Diagnostics) {
+func (ri *ResourceInstance) ConfigValue(ctx context.Context) exprs.Value {
 	ctx = withDebugAddr(ctx, ri.Addr, "ConfigValue")
 
 	// TODO: Preconditions? Or should that be handled in the parent [Resource]
@@ -161,16 +160,7 @@ func (ri *ResourceInstance) ConfigValue(ctx context.Context) (v cty.Value, diags
 
 	// We use the configuration value here only for its marks, since that
 	// allows us to propagate any
-	configVal, diags := ri.ConfigValuer.Value(ctx)
-	if diags.HasErrors() {
-		// If we don't have a valid config value then we'll stop early
-		// with an unknown value placeholder so that the external process
-		// responsible for providing the result value can assume that it
-		// will only ever receive validated configuration values.
-		return exprs.AsEvalError(cty.DynamicVal), diags
-	}
-
-	return configVal, diags
+	return ri.ConfigValuer.Value(ctx).SetIfError(cty.DynamicVal)
 }
 
 // ReplaceOrder describes the "replace ordering" constraints for for this
@@ -190,7 +180,7 @@ func (ri *ResourceInstance) ReplaceOrder(ctx context.Context) (exprs.FromValue[r
 	}
 	rng := ri.CreateBeforeDestroyValuer.ValueSourceRange()
 
-	cbdVal, diags := ri.CreateBeforeDestroyValuer.Value(ctx)
+	cbdVal, diags := ri.CreateBeforeDestroyValuer.Value(ctx).Unpack()
 	const errSummary = "Invalid create_before_destroy argument"
 	if cbdVal == cty.NilVal {
 		if !diags.HasErrors() {
@@ -240,27 +230,26 @@ func (ri *ResourceInstance) ReplaceOrder(ctx context.Context) (exprs.FromValue[r
 }
 
 // Value implements exprs.Valuer.
-func (ri *ResourceInstance) Value(ctx context.Context) (v cty.Value, diags tfdiags.Diagnostics) {
+func (ri *ResourceInstance) Value(ctx context.Context) exprs.Value {
 	ctx = withDebugAddr(ctx, ri.Addr, "Value")
-	return ri.valueOnce.Do(ctx, func(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-		configVal, diags := ri.ConfigValue(ctx)
+	return ri.valueOnce.Do(ctx, func(ctx context.Context) exprs.Value {
+		configVal := ri.ConfigValue(ctx)
 
-		preconditionMarks, preDiags := CheckAllRulesDefault(ctx, ri.Addr, addrs.ResourcePrecondition, ri.Preconditions(ctx, configVal), ri.ValueSourceRange())
-		diags = diags.Append(preDiags)
+		tmp, _ := configVal.Unpack()
+		preconditionMarks, preDiags := CheckAllRulesDefault(ctx, ri.Addr, addrs.ResourcePrecondition, ri.Preconditions(ctx, tmp), ri.ValueSourceRange())
+		configVal = configVal.Append(preDiags)
 
 		// Include precondition marks in config value
 		// TODO consider RemoveNonDependencyMarks for all check rules?
 		configVal = configVal.WithMarks(preconditionMarks)
 
-		if preDiags.HasErrors() {
-			// TODO There's some weird interactions that aren't quite right between
-			// pre and post conditions (HasErrors vs len /w warnings).
-			// TestContext2Plan_resourcePreconditionPostcondition/precondition_fail_refresh-only
-			// It appears that for data resources, failing preconditions still cause the provider
-			// to read the value during refresh-only planning.
-			// I'm not sure if this is intentional or a bug.  I'm pretty sure it's a bug.
-			configVal = exprs.AsEvalError(cty.DynamicVal).WithSameMarks(configVal)
-		}
+		// TODO There's some weird interactions that aren't quite right between
+		// pre and post conditions (HasErrors vs len /w warnings).
+		// TestContext2Plan_resourcePreconditionPostcondition/precondition_fail_refresh-only
+		// It appears that for data resources, failing preconditions still cause the provider
+		// to read the value during refresh-only planning.
+		// I'm not sure if this is intentional or a bug.  I'm pretty sure it's a bug.
+		configVal.SetIfError(cty.DynamicVal.WithSameMarks(configVal.Value))
 
 		// Workaround: the dependencies need to be fully known by the time we get into the resultVal
 		// computation below.  However, we would normally compute the postconditionMarks down there.
@@ -268,11 +257,11 @@ func (ri *ResourceInstance) Value(ctx context.Context) (v cty.Value, diags tfdia
 		// before resultVal computation.
 		// The alternative approach is to integrate the postcondition logic directly into the engine through a callback.
 		// It's unclear if that additional complexity is nessesary at this point and is likely unnessesary complexity.
-		postconditionMarks := MarksFromAllRules(ctx, ri.Postconditions(ctx, cty.DynamicVal.WithSameMarks(configVal)))
+		postconditionMarks := MarksFromAllRules(ctx, ri.Postconditions(ctx, cty.DynamicVal.WithSameMarks(configVal.Value)))
 		configVal = configVal.WithMarks(postconditionMarks)
 
 		providerInst, moreDiags := ri.ProviderInstance(ctx)
-		diags = diags.Append(moreDiags)
+		configVal = configVal.Append(moreDiags)
 
 		// We must pass the marks from the provider instance selection into the
 		// configVal because the values that were returned may vary depending on
@@ -282,29 +271,31 @@ func (ri *ResourceInstance) Value(ctx context.Context) (v cty.Value, diags tfdia
 		configVal = configVal.WithMarks(providerInstMarks)
 
 		riDeps := addrs.MakeSet[addrs.AbsResourceInstance]()
-		for depInst := range ContributingResourceInstances(configVal) {
+		for depInst := range ContributingResourceInstances(configVal.Value) {
 			if depInst != ri {
 				riDeps.Add(depInst.Addr)
 			}
 		}
 
-		if diags.HasErrors() || exprs.HasEvalErrors(configVal) {
-			configVal = exprs.AsEvalError(cty.DynamicVal)
-		}
+		// TODO we are dropping marks here, is that Ok?  Compare to above
+		configVal.SetIfError(cty.DynamicVal)
 
 		// We also need help from our caller to prepare the final value to
 		// return here, because it should reflect the outcome of whatever
 		// resource-instance-related side effects we're doing this evaluation in
 		// support of. Refer to the documentation of the ResultValue method
 		// for details on what we're expecting this to do.
-		resultVal, moreDiags := ri.Glue.ResultValue(ctx, configVal, providerInst, riDeps)
-		diags = diags.Append(moreDiags)
+		// TODO handle errored configValue here / contextualize
+		cv, _ := configVal.Unpack()
+		resultValue, moreDiags := ri.Glue.ResultValue(ctx, cv, providerInst, riDeps)
+		resultVal := configVal.Set(resultValue).Append(moreDiags)
 
 		// Postconditions, and transfer [ResourceInstanceMark] marks from
 		// the check rule expressions onto resultVal because the presence of
 		// a valid result value indirectly depends on those references.
-		_, postDiags := CheckAllRulesDefault(ctx, ri.Addr, addrs.ResourcePostcondition, ri.Postconditions(ctx, resultVal), ri.ValueSourceRange())
-		diags = diags.Append(postDiags)
+		tmp, _ = resultVal.Unpack()
+		_, postDiags := CheckAllRulesDefault(ctx, ri.Addr, addrs.ResourcePostcondition, ri.Postconditions(ctx, tmp), ri.ValueSourceRange())
+		resultVal = resultVal.Append(postDiags)
 
 		// The result needs some additional preparation to make sure it's
 		// marked correctly for ongoing use in other expressions.
@@ -313,10 +304,10 @@ func (ri *ResourceInstance) Value(ctx context.Context) (v cty.Value, diags tfdia
 		if len(postDiags) != 0 {
 			// If the postconditions caused at least one error then we must
 			// not proceed any further.
-			resultVal = exprs.AsEvalError(cty.DynamicVal).WithSameMarks(resultVal)
+			resultVal = resultVal.Set(exprs.AsEvalError(cty.DynamicVal.WithSameMarks(resultVal.Value)))
 		}
 
-		return exprs.EvalResult(resultVal, diags)
+		return resultVal
 	}, ri.ConfigValuer.ValueSourceRange(), "Value of %s", ri.Addr)
 }
 

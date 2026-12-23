@@ -36,8 +36,7 @@ func compileModuleInstanceInputVariables(_ context.Context, configs map[string]*
 			RawValue:       configgraph.ValuerOnce(rawValuer, "Inputs of %s", instAddr),
 			TargetType:     vc.ConstraintType,
 			TargetDefaults: vc.TypeDefaults,
-			FinalizeValue: func(_ context.Context, v cty.Value) (cty.Value, tfdiags.Diagnostics) {
-				var diags tfdiags.Diagnostics
+			FinalizeValue: func(_ context.Context, v exprs.Value) exprs.Value {
 				if vc.Sensitive {
 					v = v.Mark(marks.Sensitive)
 				}
@@ -49,8 +48,8 @@ func compileModuleInstanceInputVariables(_ context.Context, configs map[string]*
 					// defensively handle ephemeral values in all input
 					// variables. An input variable is either entirely ephemeral
 					// or not ephemeral at all.
-					if v.HasMarkDeep(marks.Ephemeral) {
-						diags = diags.Append(&hcl.Diagnostic{
+					if v.Value.HasMarkDeep(marks.Ephemeral) {
+						v = v.Append(&hcl.Diagnostic{
 							Severity: hcl.DiagError,
 							Summary:  "Invalid value for input variable",
 							Detail:   fmt.Sprintf("The given value is derived from an ephemeral object, but %s is not declared as ephemeral.", addr),
@@ -66,7 +65,7 @@ func compileModuleInstanceInputVariables(_ context.Context, configs map[string]*
 				// derived from any resource instances, having any unknown
 				// values inside it and/or having ephemeral values anywhere.
 				// TODO: Handle "Deprecated" in here too.
-				return v, diags
+				return v
 			},
 			CompileValidationRules: func(ctx context.Context, value cty.Value) iter.Seq[*configgraph.CheckRule] {
 				// For variable validation we need to use a special overlay

@@ -137,8 +137,8 @@ func compileProviderConfig(
 				},
 				ProviderAddr: providerAddr,
 				ConfigValuer: configValuer,
-				ValidateConfig: func(ctx context.Context, v cty.Value) tfdiags.Diagnostics {
-					return providers.ValidateProviderConfig(ctx, providerAddr, v)
+				ValidateConfig: func(ctx context.Context, v exprs.Value) tfdiags.Diagnostics {
+					return providers.ValidateProviderConfig(ctx, providerAddr, v.Value)
 				},
 			}
 		},

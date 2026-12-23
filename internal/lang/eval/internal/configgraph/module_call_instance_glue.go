@@ -12,6 +12,7 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
+	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
 
@@ -45,7 +46,7 @@ type ModuleCallInstanceGlue interface {
 	// [ModuleCallInstance.InputsValue] method of the module call instance
 	// that this glue object belongs to, but exactly what happens between
 	// those two is outside of this package's scope of responsibility.
-	OutputsValue(ctx context.Context) (cty.Value, tfdiags.Diagnostics)
+	OutputsValue(ctx context.Context) exprs.Value
 }
 
 type ModuleSourceArguments struct {

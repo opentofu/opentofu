@@ -91,7 +91,7 @@ func (m *ModuleInstance) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.D
 }
 
 // Value implements exprs.Valuer.
-func (m *ModuleInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (m *ModuleInstance) Value(ctx context.Context) exprs.Value {
 	ctx = withDebugAddr(ctx, m.Addr, "Value")
 	// The following is mechanically similar to evaluating an object constructor
 	// expression gathering all of the output value results into a single
@@ -100,18 +100,18 @@ func (m *ModuleInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagnost
 	// error.
 	attrs := make(map[string]cty.Value, len(m.OutputValuers))
 	for addr, valuer := range m.OutputValuers {
-		val, diags := valuer.Value(ctx)
+		val, diags := valuer.Value(ctx).Unpack()
 		if diags.HasErrors() {
 			// Error diagnostics will be reported via CompiledModuleInstance.CheckAll,
 			// but we still need to handle errors here in order to not produce objects
 			// containing cty.NilVal
 			// Alternatively, we could check for the EvalError mark deep, but that is more
 			// expensive
-			val = cty.DynamicVal.Mark(exprs.EvalError)
+			val = cty.DynamicVal
 		}
 		attrs[addr.Name] = val
 	}
-	return cty.ObjectVal(attrs), nil
+	return exprs.ValuePack(cty.ObjectVal(attrs), nil, m.CallDeclRange)
 }
 
 // ValueSourceRange implements exprs.Valuer.

@@ -65,10 +65,9 @@ type CheckRule struct {
 }
 
 func (r *CheckRule) Check(ctx context.Context) (checks.Status, cty.ValueMarks, tfdiags.Diagnostics) {
-	rawResult, diags := r.ConditionValuer.Value(ctx)
+	rawResult, diags := r.ConditionValuer.Value(ctx).Unpack()
 	rawResult, resultMarks := rawResult.Unmark()
 	if diags.HasErrors() {
-		resultMarks[exprs.EvalError] = struct{}{}
 		return checks.StatusError, resultMarks, diags
 	}
 	rawResult, err := convert.Convert(rawResult, cty.Bool)
@@ -82,7 +81,6 @@ func (r *CheckRule) Check(ctx context.Context) (checks.Status, cty.ValueMarks, t
 			Detail:   fmt.Sprintf("Invalid result for check condition expression: %s.", tfdiags.FormatError(err)),
 			Subject:  r.ConditionValuer.ValueSourceRange().ToHCL().Ptr(),
 		})
-		resultMarks[exprs.EvalError] = struct{}{}
 		return checks.StatusError, resultMarks, diags
 	}
 	if !rawResult.IsKnown() {
@@ -95,7 +93,7 @@ func (r *CheckRule) Check(ctx context.Context) (checks.Status, cty.ValueMarks, t
 }
 
 func (r *CheckRule) ErrorMessage(ctx context.Context) (string, tfdiags.Diagnostics) {
-	rawResult, diags := r.ErrorMessageValuer.Value(ctx)
+	rawResult, diags := r.ErrorMessageValuer.Value(ctx).Unpack()
 	if diags.HasErrors() {
 		return "", diags
 	}

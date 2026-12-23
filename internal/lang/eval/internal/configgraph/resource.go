@@ -81,7 +81,7 @@ type Resource struct {
 
 	// valueResult ensures that we only compute the value of the resource once.
 	// This is primarilly a performance optimization.
-	valueResult grapheval.Once[cty.Value]
+	valueResult exprs.OnceValue
 }
 
 var _ exprs.Valuer = (*Resource)(nil)
@@ -131,8 +131,11 @@ func (r *Resource) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnos
 }
 
 // Value implements exprs.Valuer.
-func (r *Resource) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-	return r.valueResult.Do(ctx, r.value, &r.DeclRange, "Value of %s", r.Addr)
+func (r *Resource) Value(ctx context.Context) exprs.Value {
+	return r.valueResult.Do(ctx, func(ctx context.Context) exprs.Value {
+		v, diags := r.value(ctx)
+		return exprs.ValuePack(v, diags, &r.DeclRange)
+	}, &r.DeclRange, "Value of %s", r.Addr)
 }
 func (r *Resource) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, r.Addr, "Value")
@@ -142,7 +145,7 @@ func (r *Resource) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 		// dependency cycle, then it won't produce any result at all, but we
 		// still want to let the diagnostics propagate upwards so that the
 		// error gets reported.
-		return exprs.AsEvalError(cty.DynamicVal), diags
+		return cty.DynamicVal, diags
 	}
 	return valueForInstances(ctx, selection), diags
 }
@@ -168,7 +171,7 @@ func (r *Resource) ActionIfUnwanted(ctx context.Context) (exprs.WithSourceRange[
 	}
 	rng := r.DeleteWhenUnwantedValuer.ValueSourceRange()
 
-	val, diags := r.DeleteWhenUnwantedValuer.Value(ctx)
+	val, diags := r.DeleteWhenUnwantedValuer.Value(ctx).Unpack()
 	if val == cty.NilVal {
 		if !diags.HasErrors() {
 			panic("DeleteWhenUnwantedValuer returned cty.NilVal without errors")
@@ -191,7 +194,7 @@ func (r *Resource) PreventDestroy(ctx context.Context) (exprs.WithSourceRange[bo
 	}
 	rng := r.PreventDestroyValuer.ValueSourceRange()
 
-	preventDestroyVal, diags := r.PreventDestroyValuer.Value(ctx)
+	preventDestroyVal, diags := r.PreventDestroyValuer.Value(ctx).Unpack()
 	if preventDestroyVal == cty.NilVal {
 		if !diags.HasErrors() {
 			panic("PreventDestroyValuer returned cty.NilVal without errors")

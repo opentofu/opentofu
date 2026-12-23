@@ -31,7 +31,7 @@ func (c *CheckAssertions) assert(ctx context.Context) (cty.ValueMarks, tfdiags.D
 	ctx = withDebugAddr(ctx, c.Addr, "Assert")
 	return c.valueOnce.Do(ctx, func(ctx context.Context) (cty.ValueMarks, tfdiags.Diagnostics) {
 		if c.NestedResource != nil {
-			val, _ := c.NestedResource(ctx).Value(ctx)
+			val, _ := c.NestedResource(ctx).Value(ctx).Unpack()
 			if exprs.IsEvalError(val) {
 				// Reporting the check failure is already handled by the engine due to the inability
 				// to get the resource diags here in the apply engine.
