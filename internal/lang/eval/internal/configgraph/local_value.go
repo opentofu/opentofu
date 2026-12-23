@@ -30,7 +30,7 @@ func (l *LocalValue) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagn
 }
 
 // Value implements exprs.Valuer.
-func (l *LocalValue) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (l *LocalValue) Value(ctx context.Context) (cty.Value, exprs.ValueSource, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, l.Addr, "Value")
 	// There aren't really any special rules for a local value: it just
 	// allows authors to associate a value with a name so they can reuse
@@ -40,9 +40,9 @@ func (l *LocalValue) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics)
 	// pending changes do not propagate through them!
 	// See TestContext2Plan_dataReferencesResourceIndirectly
 
-	v, diags := l.RawValue.Value(ctx)
+	v, src, diags := l.RawValue.Value(ctx)
 	v = objchange.RemovePendingChangesMark(v)
-	return v, diags
+	return v, src, diags
 }
 
 // ValueSourceRange implements exprs.Valuer.

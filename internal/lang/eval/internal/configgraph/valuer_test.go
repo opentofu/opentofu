@@ -39,7 +39,7 @@ func testValuer[T exprs.Valuer](t *testing.T, tests map[string]valuerTest[T]) {
 			ctx := grapheval.ContextWithNewWorker(t.Context())
 			ctx = checks.ContextWithSeverity(ctx, func(addrs.Checkable) tfdiags.Severity { return tfdiags.Error })
 			ctx = grapheval.ContextWithRequestTracker(ctx, grapheval.NewRequestTracker())
-			gotValue, gotDiags := test.object.Value(ctx)
+			gotValue, _, gotDiags := test.object.Value(ctx)
 
 			if !test.wantValue.RawEquals(gotValue) {
 				t.Errorf(

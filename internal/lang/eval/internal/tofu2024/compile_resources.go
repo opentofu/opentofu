@@ -304,7 +304,7 @@ func compileModuleInstanceResource(
 						continue
 					}
 
-					refVal, refValDiags := exprs.NewClosure(exprs.EvalableHCLExpression(expr), localScope).Value(ctx)
+					refVal, _, refValDiags := exprs.NewClosure(exprs.EvalableHCLExpression(expr), localScope).Value(ctx)
 					diags = diags.Append(refValDiags)
 					if refValDiags.HasErrors() {
 						// TODO are these errors good enough or should we replace them with something better?
@@ -341,7 +341,7 @@ func compileModuleInstanceResource(
 			// the main config body.
 			configValuer := configgraph.ValuerOnce(exprs.DerivedValuerContext(
 				exprs.NewClosure(configEvalable, localScope),
-				func(ctx context.Context, v cty.Value, vDiags tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
+				func(ctx context.Context, v cty.Value, _ exprs.ValueSource, vDiags tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
 					// TODO more efficient marking, this does a lot of map garbarge
 					// TODO consider moving provider related marks into here, currently partially impl in configgraph.ResourceInstance.Value
 					if len(repetitionMarks) != 0 {

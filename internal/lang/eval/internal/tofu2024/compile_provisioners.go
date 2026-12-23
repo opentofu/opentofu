@@ -81,7 +81,7 @@ func compileProvisioner(ctx context.Context,
 				selfIdent, selfName,
 			)
 
-			config, configDiags := exprs.NewClosure(exprs.EvalableHCLBody(prov.Config, spec), provScope).Value(ctx)
+			config, _, configDiags := exprs.NewClosure(exprs.EvalableHCLBody(prov.Config, spec), provScope).Value(ctx)
 			diags = diags.Append(configDiags)
 
 			// start with an empty connInfo
@@ -89,7 +89,7 @@ func compileProvisioner(ctx context.Context,
 
 			if connBody != nil {
 				var connInfoDiags tfdiags.Diagnostics
-				connInfo, connInfoDiags = exprs.NewClosure(exprs.EvalableHCLBody(connBody, specConn), provScope).Value(ctx)
+				connInfo, _, connInfoDiags = exprs.NewClosure(exprs.EvalableHCLBody(connBody, specConn), provScope).Value(ctx)
 				diags = diags.Append(connInfoDiags)
 			}
 			return configgraph.ProvisionerConfig{

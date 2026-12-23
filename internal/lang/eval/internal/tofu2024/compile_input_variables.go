@@ -90,7 +90,7 @@ func compileModuleInstanceInputVariables(_ context.Context, configs map[string]*
 
 func compileInputVariableValuer(valuesValuer exprs.Valuer, config *configs.Variable, moduleInstAddr addrs.ModuleInstance, missingDefRange *tfdiags.SourceRange) exprs.Valuer {
 	name := config.Name
-	return exprs.DerivedValuer(valuesValuer, func(values cty.Value, _ tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
+	return exprs.DerivedValuer(valuesValuer, func(values cty.Value, _ exprs.ValueSource, _ tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
 		// We intentionally avoid passing on the diagnostics from the
 		// "values" valuer here both because they will be about the
 		// entire object rather than the individual attribute we're

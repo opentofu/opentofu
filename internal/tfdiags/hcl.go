@@ -97,6 +97,13 @@ func (r SourceRange) ToHCL() hcl.Range {
 	}
 }
 
+func (r *SourceRange) ToHCLPtr() *hcl.Range {
+	if r == nil {
+		return nil
+	}
+	return r.ToHCL().Ptr()
+}
+
 // ToHCL constructs a hcl.Diagnostics containing the same diagnostic messages
 // as the receiving tfdiags.Diagnostics.
 //

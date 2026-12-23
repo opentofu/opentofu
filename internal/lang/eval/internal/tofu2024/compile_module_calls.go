@@ -197,18 +197,18 @@ func (g *moduleCallInstanceGlue) ValidateInputs(ctx context.Context, inputsVal c
 	return g.validateInputs(ctx, inputsVal)
 }
 
-func (g *moduleCallInstanceGlue) OutputsValue(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (g *moduleCallInstanceGlue) OutputsValue(ctx context.Context) (cty.Value, exprs.ValueSource, tfdiags.Diagnostics) {
 	// This function MUST pass through the diags returned from
 	// compiledModuleInstance, so that they can be returned as part of deciding
 	// the final value of the associated [configgraph.ModuleCallInstance].
 	maybeCompiled, diags := g.compiledModuleInstance(ctx)
 	compiled, ok := maybeCompiled.ValueOk()
 	if !ok {
-		return exprs.AsEvalError(cty.DynamicVal), diags
+		return exprs.AsEvalError(cty.DynamicVal), exprs.ValueSource{}, diags
 	}
-	ret, moreDiags := compiled.ResultValuer(ctx).Value(ctx)
+	ret, src, moreDiags := compiled.ResultValuer(ctx).Value(ctx)
 	diags = diags.Append(moreDiags)
-	return ret, diags
+	return ret, src, diags
 }
 
 // compiledModuleInstance is the internal wiring step of compiling the child

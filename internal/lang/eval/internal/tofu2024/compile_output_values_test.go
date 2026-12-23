@@ -190,7 +190,7 @@ func TestCompileModuleInstanceOutputValuesValue(t *testing.T) {
 			ctx := grapheval.ContextWithNewWorker(t.Context())
 			ctx = checks.ContextWithSeverity(ctx, func(addrs.Checkable) tfdiags.Severity { return tfdiags.Error })
 			ctx = grapheval.ContextWithRequestTracker(ctx, grapheval.NewRequestTracker())
-			gotValue, gotDiags := gotOutput.Value(ctx)
+			gotValue, _, gotDiags := gotOutput.Value(ctx)
 			if test.WantError != "" {
 				if !gotDiags.HasErrors() {
 					t.Fatalf("unexpected success\nwant error substring: %s", test.WantError)
@@ -286,7 +286,7 @@ func TestCompileModuleInstanceOutputValues(t *testing.T) {
 			}
 			ctx := grapheval.ContextWithNewWorker(t.Context())
 			ctx = grapheval.ContextWithRequestTracker(ctx, grapheval.NewRequestTracker())
-			val, diags := lv.Value(ctx)
+			val, _, diags := lv.Value(ctx)
 			if diags.HasErrors() {
 				t.Errorf("unexpected errors from %q: %s", name, diags.Err())
 			}

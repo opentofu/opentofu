@@ -55,7 +55,7 @@ func TestCompileModuleInstanceLocalValues(t *testing.T) {
 			}
 			ctx := grapheval.ContextWithNewWorker(t.Context())
 			ctx = grapheval.ContextWithRequestTracker(ctx, grapheval.NewRequestTracker())
-			val, diags := lv.Value(ctx)
+			val, _, diags := lv.Value(ctx)
 			if diags.HasErrors() {
 				t.Errorf("unexpected errors from %q: %s", name, diags.Err())
 			}
