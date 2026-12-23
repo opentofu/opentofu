@@ -98,6 +98,7 @@ func (v *preparationGlue) ResourceInstanceValue(ctx context.Context, ri *configg
 	diags = diags.Append(validateDiags)
 	if diags.HasErrors() {
 		// Provider indicated an invalid resource configuration
+		diags = exprs.DiagnosticsInConfigBody(diags, configVal, ri.Addr.String())
 		return cty.DynamicVal, diags
 	}
 
@@ -144,5 +145,6 @@ func (v *preparationGlue) ResourceInstanceValue(ctx context.Context, ri *configg
 	}
 	// TODO validate destroy provisioners
 
+	diags = exprs.DiagnosticsInConfigBody(diags, configVal, ri.Addr.String())
 	return proposed, diags
 }

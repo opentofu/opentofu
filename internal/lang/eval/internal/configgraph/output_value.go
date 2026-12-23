@@ -111,12 +111,11 @@ func (o *OutputValue) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics
 	}
 	finalV, err := convert.Convert(rawV, o.TargetType)
 	if err != nil {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(exprs.DiagnosticInExpression(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Invalid value for output value",
 			Detail:   fmt.Sprintf("Unsuitable value for output value %q: %s.", o.Addr.OutputValue.Name, tfdiags.FormatError(err)),
-			Subject:  MaybeHCLSourceRange(o.ValueSourceRange()),
-		})
+		}, rawV))
 		finalV = exprs.AsEvalError(cty.UnknownVal(o.TargetType.WithoutOptionalAttributesDeep())).WithMarks(preconditionMarks)
 	}
 

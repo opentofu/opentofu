@@ -156,20 +156,18 @@ func evaluateImportExpression(
 	// evaluate the import expression and take into consideration the for_each key (if exists)
 	val, evalDiags := exprs.NewClosure(exprs.EvalableHCLExpression(expr), scope).Value(ctx)
 	diags = diags.Append(evalDiags)
+	diagCtx := exprs.DiagnosticExpressionContext(val)
 
 	if wantType != cty.DynamicPseudoType {
 		var convErr error
 		val, convErr = convert.Convert(val, wantType)
 		if convErr != nil {
 			val = cty.UnknownVal(wantType)
-			diags = diags.Append(&hcl.Diagnostic{
-				Severity:   hcl.DiagError,
-				Summary:    "Incorrect value type",
-				Detail:     fmt.Sprintf("Invalid expression value: %s.", tfdiags.FormatError(convErr)),
-				Subject:    expr.Range().Ptr(),
-				Expression: expr,
-				//EvalContext: hclCtx,
-			})
+			diags = diags.Append(diagCtx(&hcl.Diagnostic{
+				Severity: hcl.DiagError,
+				Summary:  "Incorrect value type",
+				Detail:   fmt.Sprintf("Invalid expression value: %s.", tfdiags.FormatError(convErr)),
+			}))
 		}
 	}
 
@@ -178,43 +176,41 @@ func evaluateImportExpression(
 	}
 
 	if val.IsNull() {
-		return cty.NilVal, diags.Append(&hcl.Diagnostic{
+		return cty.NilVal, diags.Append(diagCtx(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  fmt.Sprintf("Invalid import %s argument", fieldName),
 			Detail:   fmt.Sprintf("The import %s cannot be null.", fieldName),
-			Subject:  expr.Range().Ptr(),
-		})
+		}))
 	}
 
 	if !val.IsWhollyKnown() {
 		if allowUnknown {
 			return cty.NilVal, diags
 		}
-		return cty.NilVal, diags.Append(&hcl.Diagnostic{
+		return cty.NilVal, diags.Append(diagCtx(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  fmt.Sprintf("Invalid import %s argument", fieldName),
 			Detail:   fmt.Sprintf(`The import block "%s" argument depends on resource attributes that cannot be determined until apply, so OpenTofu cannot plan to import this resource.`, fieldName),
-			Subject:  expr.Range().Ptr(),
 			Extra:    evalchecks.DiagnosticCausedByUnknown(true),
-		})
+		}))
 	}
 
 	if marks.Contains(val, marks.Sensitive) {
-		return cty.NilVal, diags.Append(&hcl.Diagnostic{
+		return cty.NilVal, diags.Append(diagCtx(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  fmt.Sprintf("Invalid import %s argument", fieldName),
 			Detail:   fmt.Sprintf("The import %s cannot be sensitive.", fieldName),
-			Subject:  expr.Range().Ptr(),
-		})
+			Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+		}))
 	}
 
 	if marks.Contains(val, marks.Ephemeral) {
-		return cty.NilVal, diags.Append(&hcl.Diagnostic{
+		return cty.NilVal, diags.Append(diagCtx(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  fmt.Sprintf("Invalid import %s argument", fieldName),
 			Detail:   fmt.Sprintf("The import %s cannot be ephemeral.", fieldName),
-			Subject:  expr.Range().Ptr(),
-		})
+			Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+		}))
 	}
 
 	// Drop marks here, probably not needed for dep tracking
@@ -311,53 +307,52 @@ func parseImportIndexKeyExpr(ctx context.Context, expr hcl.Expression, scope exp
 		return idx, diags
 	}
 
+	diagCtx := exprs.DiagnosticExpressionContext(val)
+
 	if !val.IsKnown() {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(diagCtx(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Import block 'to' address contains an invalid key",
 			Detail:   "Import block contained a resource address using an index that will only be known after apply. Please ensure to use expressions that are known at plan time for the index of an import target address",
-			Subject:  expr.Range().Ptr(),
 			Extra:    evalchecks.DiagnosticCausedByUnknown(true),
-		})
+		}))
 		return idx, diags
 	}
 
 	if val.IsNull() {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(diagCtx(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Import block 'to' address contains an invalid key",
 			Detail:   "Import block contained a resource address using an index which is null. Please ensure the expression for the index is not null",
-			Subject:  expr.Range().Ptr(),
-		})
+		}))
 		return idx, diags
 	}
 
 	if val.Type() != cty.String && val.Type() != cty.Number {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(diagCtx(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Import block 'to' address contains an invalid key",
 			Detail:   "Import block contained a resource address using an index which is not valid for a resource instance (not a string or a number). Please ensure the expression for the index is correct, and returns either a string or a number",
-			Subject:  expr.Range().Ptr(),
-		})
+		}))
 		return idx, diags
 	}
 
 	unmarkedVal, valMarks := val.Unmark()
 	if _, sensitive := valMarks[marks.Sensitive]; sensitive {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(diagCtx(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Import block 'to' address contains an invalid key",
 			Detail:   "Import block contained a resource address using an index which is sensitive. Please ensure indexes used in the resource address of an import target are not sensitive",
-			Subject:  expr.Range().Ptr(),
-		})
+			Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+		}))
 	}
 	if _, ephemeral := valMarks[marks.Ephemeral]; ephemeral {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(diagCtx(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Import block 'to' address contains an invalid key",
 			Detail:   "Import block contained a resource address using an index which is ephemeral. Please ensure indexes used in the resource address of an import target are not ephemeral",
-			Subject:  expr.Range().Ptr(),
-		})
+			Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+		}))
 	}
 
 	idx.Key = unmarkedVal

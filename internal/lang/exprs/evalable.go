@@ -124,6 +124,7 @@ func EvalableHCLExpression(expr hcl.Expression) Evalable {
 func (h hclExpression) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (cty.Value, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 	v, hclDiags := h.expr.Value(hclCtx)
+	v = WithExpressionContextMark(v, h.expr, hclCtx)
 	diags = diags.Append(hclDiags)
 	if hclDiags.HasErrors() {
 		v = cty.UnknownVal(h.ResultTypeConstraint()).WithSameMarks(v)
@@ -219,6 +220,7 @@ func (h *hclBody) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (cty.Va
 		body = dynblock.Expand(body, hclCtx)
 	}
 	v, hclDiags := hcldec.Decode(body, h.spec, hclCtx)
+	v = WithBodyContextMark(v, h.body)
 	diags = diags.Append(hclDiags)
 	if hclDiags.HasErrors() {
 		v = cty.UnknownVal(h.ResultTypeConstraint()).WithSameMarks(v)
@@ -330,13 +332,17 @@ func (h *hclBodyJustAttributes) Evaluate(ctx context.Context, hclCtx *hcl.EvalCo
 		retAttrs[name] = val
 	}
 	if !typeKnown {
-		return EvalResult(cty.DynamicVal, diags)
+		v := cty.DynamicVal
+		v = WithBodyContextMark(v, h.body)
+		return EvalResult(v, diags)
 	}
 	// We don't use a top-level EvalError here because we selectively
 	// marked individual attribute values above, and we're confident
 	// that the set of attribute names in this object is correct because
 	// the original JustAttributes call succeeded.
-	return cty.ObjectVal(retAttrs), diags
+	v := cty.ObjectVal(retAttrs)
+	v = WithBodyContextMark(v, h.body)
+	return v, diags
 }
 
 // FunctionCalls implements Evalable.

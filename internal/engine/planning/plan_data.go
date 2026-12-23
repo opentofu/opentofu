@@ -48,6 +48,11 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 	meta := exec.BuildResourceInstanceObjectMeta(inst.Addr.CurrentObject(), configMeta, (*states.ResourceInstanceObjectFullSrc)(nil))
 	nestedCheck := meta.NestedCheckAddr != nil
 
+	defer func() {
+		// This only works because of named return values
+		diags = meta.InConfigBody(diags)
+	}()
+
 	ret = &resourceInstanceObject{
 		Addr:               inst.Addr.CurrentObject(),
 		ConfigDependencies: addrs.MakeSet[addrs.AbsResourceInstanceObject](),
@@ -222,8 +227,6 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 	}
 
 	validateDiags := resourceType.ValidateConfig(ctx, inst.ConfigVal)
-	// FIXME Needs that InConfigBody thing, see (*DataResourceType).Read
-	// for more details, that's gotta be fixed too.
 	diags = diags.Append(validateDiags)
 	if diags.HasErrors() {
 		return ret, diags

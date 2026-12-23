@@ -88,18 +88,18 @@ func compileInstanceSelectorCount(_ context.Context, addr fmt.Stringer, countVal
 				return exprs.Unknown[configgraph.InstancesSeq](), diags
 			}
 
+			diagCtx := exprs.DiagnosticExpressionContext(countVal)
+			countVal = exprs.WithoutContextMarks(countVal)
 			countVal, countMarks := countVal.Unmark()
 
 			// We do not allow ephemeral values in the count value
 			if _, ok := countMarks[marks.Ephemeral]; ok {
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(diagCtx(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  "Invalid count argument",
 					Detail:   "Ephemeral values, or values derived from ephemeral values, cannot be used as count arguments. If used, the ephemeral value could be exposed as a resource instance key.",
-					//Subject:    expr.Range().Ptr(),
-					//Expression: expr,
-					Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
-				})
+					Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+				}))
 				return exprs.Unknown[configgraph.InstancesSeq](), diags
 			}
 
@@ -140,12 +140,11 @@ func compileInstanceSelectorCount(_ context.Context, addr fmt.Stringer, countVal
 				err = gocty.FromCtyValue(countVal, &count)
 			}
 			if err != nil {
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(diagCtx(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  "Invalid value for instance count",
 					Detail:   fmt.Sprintf("Unsuitable value for the \"count\" meta-argument: %s.", tfdiags.FormatError(err)),
-					Subject:  configgraph.MaybeHCLSourceRange(countValuer.ValueSourceRange()),
-				})
+				}))
 				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(countMarks), diags
 			}
 			// If we manage to get here then "count" is the desired number of
@@ -177,6 +176,8 @@ func compileInstanceSelectorEnabled(_ context.Context, addr fmt.Stringer, enable
 			if diags.HasErrors() {
 				return exprs.Unknown[configgraph.InstancesSeq](), diags
 			}
+			diagCtx := exprs.DiagnosticExpressionContext(enabledVal)
+			enabledVal = exprs.WithoutContextMarks(enabledVal)
 			enabledVal, enabledMarks := enabledVal.Unmark()
 
 			depMarks, moreDiags := deps.Marks(ctx)
@@ -189,37 +190,29 @@ func compileInstanceSelectorEnabled(_ context.Context, addr fmt.Stringer, enable
 			}
 
 			if enabledMarks.Has(marks.Sensitive) {
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(diagCtx(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  "Invalid enabled argument",
 					Detail:   "Sensitive values, or values derived from sensitive values, cannot be used in \"enabled\" arguments. If used, the sensitive value would be exposed by whether an instance is present.",
-					Subject:  configgraph.MaybeHCLSourceRange(enabledValuer.ValueSourceRange()),
-					//Expression: expr,
-					//EvalContext: hclCtx,
-					Extra: evalchecks.DiagnosticCausedByUnknown(true),
-				})
+					Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+				}))
 			}
 
 			if enabledMarks.Has(marks.Ephemeral) {
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(diagCtx(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  "Invalid enabled argument",
 					Detail:   `The given "enabled" argument value is unsuitable: the given value is ephemeral.`,
-					Subject:  configgraph.MaybeHCLSourceRange(enabledValuer.ValueSourceRange()),
-					//Expression:  expr,
-					//EvalContext: hclCtx,
-				})
+					Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+				}))
 			}
 
 			if enabledVal.IsNull() {
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(diagCtx(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  "Invalid enabled argument",
 					Detail:   `The given "enabled" argument value is unsuitable: the given value is null.`,
-					Subject:  configgraph.MaybeHCLSourceRange(enabledValuer.ValueSourceRange()),
-					//Expression:  expr,
-					//EvalContext: hclCtx,
-				})
+				}))
 			}
 
 			if diags.HasErrors() {
@@ -235,12 +228,11 @@ func compileInstanceSelectorEnabled(_ context.Context, addr fmt.Stringer, enable
 				err = gocty.FromCtyValue(enabledVal, &enabled)
 			}
 			if err != nil {
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(diagCtx(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  "Invalid value for instance enabled",
 					Detail:   fmt.Sprintf("Unsuitable value for the \"enabled\" meta-argument: %s.", tfdiags.FormatError(err)),
-					Subject:  configgraph.MaybeHCLSourceRange(enabledValuer.ValueSourceRange()),
-				})
+				}))
 				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(enabledMarks), diags
 			}
 			// If we manage to get here then "enabled" is true only if there
@@ -267,6 +259,8 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 			if diags.HasErrors() {
 				return exprs.Unknown[configgraph.InstancesSeq](), diags
 			}
+			diagCtx := exprs.DiagnosticExpressionContext(rawVal)
+			rawVal = exprs.WithoutContextMarks(rawVal)
 			rawVal, rawMarks := rawVal.Unmark()
 
 			depMarks, moreDiags := deps.Marks(ctx)
@@ -279,40 +273,28 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 			}
 
 			if rawMarks.Has(marks.Sensitive) {
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(diagCtx(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  errSummary,
 					Detail:   "Sensitive values, or values derived from sensitive values, cannot be used as for_each arguments. If used, the sensitive value could be exposed as a resource instance key.",
-					//Subject:     expr.Range().Ptr(),
-					//Expression:  expr,
-					//EvalContext: hclCtx,
-					Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
-				})
+					Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+				}))
 			}
 			if rawMarks.Has(marks.Ephemeral) {
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(diagCtx(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  errSummary,
 					Detail:   "Ephemeral values, or values derived from ephemeral values, cannot be used as for_each arguments. If used, the ephemeral value could be exposed as a resource instance key.",
-					//Subject:     expr.Range().Ptr(),
-					//Expression:  expr,
-					//EvalContext: hclCtx,
-					Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
-				})
+					Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+				}))
 			}
 
 			if rawVal.IsNull() {
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(diagCtx(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  errSummary,
 					Detail:   `The given "for_each" argument value is unsuitable: the given "for_each" argument value is null.`,
-					Subject:  forEachValuer.ValueSourceRange().ToHCL().Ptr(),
-					// TODO: Need some way to get the expression and evalcontext
-					// that were used in forEachValuer.Value above so that
-					// we can describe what upstream values contributed
-					// to this result. (This is true for all of the other
-					// diagnostics based on rawVal below, too.)
-				})
+				}))
 				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
 			}
 
@@ -339,12 +321,11 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 				// ...since the toset function can't infer an element type
 				// automatically in that case, so it leaves it unspecified.
 				if !typ.ElementType().Equals(cty.String) && !typ.ElementType().Equals(cty.DynamicPseudoType) {
-					diags = diags.Append(&hcl.Diagnostic{
+					diags = diags.Append(diagCtx(&hcl.Diagnostic{
 						Severity: hcl.DiagError,
 						Summary:  errSummary,
 						Detail:   fmt.Sprintf(`The given "for_each" argument value is unsuitable: "for_each" supports sets of strings, but you have provided a set containing type %s.`, typ.ElementType().FriendlyName()),
-						Subject:  forEachValuer.ValueSourceRange().ToHCL().Ptr(),
-					})
+					}))
 					return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
 				}
 				if !rawVal.IsWhollyKnown() {
@@ -356,12 +337,11 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 				// as a non-null string.
 				for k := range rawVal.Elements() {
 					if k.IsNull() {
-						diags = diags.Append(&hcl.Diagnostic{
+						diags = diags.Append(diagCtx(&hcl.Diagnostic{
 							Severity: hcl.DiagError,
 							Summary:  errSummary,
 							Detail:   `The given "for_each" argument value is unsuitable: "for_each" sets must not contain null values.`,
-							Subject:  forEachValuer.ValueSourceRange().ToHCL().Ptr(),
-						})
+						}))
 						return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
 					}
 				}
@@ -401,12 +381,11 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 				if allowTuple {
 					allowedTypesMessage = "map, set of strings, or a tuple"
 				}
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(diagCtx(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  errSummary,
 					Detail:   fmt.Sprintf(`The given "for_each" argument value is unsuitable: the "for_each" argument must be a %s, and you have provided a value of type %s.`, allowedTypesMessage, typ.FriendlyName()),
-					Subject:  forEachValuer.ValueSourceRange().ToHCL().Ptr(),
-				})
+				}))
 				return exprs.Unknown[configgraph.InstancesSeq]().WithMarks(rawMarks), diags
 			}
 
@@ -414,26 +393,20 @@ func compileInstanceSelectorForEach(_ context.Context, addr fmt.Stringer, forEac
 				// If a whole map is marked, or a set contains marked values (which means the set is then marked)
 				// give an error diagnostic as this value cannot be used in for_each
 				if keyVal.HasMark(marks.Sensitive) {
-					diags = diags.Append(&hcl.Diagnostic{
+					diags = diags.Append(diagCtx(&hcl.Diagnostic{
 						Severity: hcl.DiagError,
 						Summary:  "Invalid for_each argument",
 						Detail:   "Sensitive values, or values derived from sensitive values, cannot be used as for_each arguments. If used, the sensitive value could be exposed as a resource instance key.",
-						//Subject:     expr.Range().Ptr(),
-						//Expression:  expr,
-						//EvalContext: hclCtx,
-						Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
-					})
+						Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+					}))
 				}
 				if keyVal.HasMark(marks.Ephemeral) {
-					diags = diags.Append(&hcl.Diagnostic{
+					diags = diags.Append(diagCtx(&hcl.Diagnostic{
 						Severity: hcl.DiagError,
 						Summary:  errSummary,
 						Detail:   "Ephemeral values, or values derived from ephemeral values, cannot be used as for_each arguments. If used, the ephemeral value could be exposed as a resource instance key.",
-						//Subject:     expr.Range().Ptr(),
-						//Expression:  expr,
-						//EvalContext: hclCtx,
-						Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
-					})
+						Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+					}))
 				}
 			}
 			if diags.HasErrors() {

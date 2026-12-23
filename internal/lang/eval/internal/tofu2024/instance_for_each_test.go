@@ -369,7 +369,6 @@ func assertDiagnosticMatch(t *testing.T, phase string, gotDiag tfdiags.Diagnosti
 		t.Errorf("wrong result from tfdiags.DiagnosticCausedByConfidentialValues on %s phase\ngot:  %#v\nwant: %#v", phase, got, want)
 	}
 
-	/* TODO re-enable this once we can annotate diags with expr info
 	if fromExpr := gotDiag.FromExpr(); fromExpr != nil {
 		if fromExpr.Expression == nil {
 			t.Errorf("diagnostic does not refer to an expression")
@@ -379,7 +378,7 @@ func assertDiagnosticMatch(t *testing.T, phase string, gotDiag tfdiags.Diagnosti
 		}
 	} else {
 		t.Errorf("diagnostic does not support FromExpr\ngot: %s", spew.Sdump(gotDiag))
-	}*/
+	}
 }
 
 func TestEvaluateForEach(t *testing.T) {

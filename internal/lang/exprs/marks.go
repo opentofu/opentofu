@@ -6,6 +6,7 @@
 package exprs
 
 import (
+	"github.com/hashicorp/hcl/v2"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 	"github.com/zclconf/go-cty/cty"
 	"github.com/zclconf/go-cty/cty/ctymarks"
@@ -113,6 +114,89 @@ func HasEvalErrors(v cty.Value) bool {
 func WithoutEvalErrorMarks(v cty.Value) cty.Value {
 	v, _ = v.WrangleMarksDeep(func(mark any, path cty.Path) (ctymarks.WrangleAction, error) {
 		if mark == EvalError {
+			return ctymarks.WrangleDrop, nil
+		}
+		return nil, nil // Leave all other marks alone.
+	})
+	return v
+}
+
+type ExpressionContextMark struct {
+	expr    *hcl.Expression
+	evalCtx *hcl.EvalContext
+}
+
+func WithExpressionContextMark(val cty.Value, expr hcl.Expression, evalCtx *hcl.EvalContext) cty.Value {
+	return val.Mark(ExpressionContextMark{
+		expr:    &expr,
+		evalCtx: evalCtx,
+	})
+}
+
+func WithoutExpressionContextMarks(v cty.Value) cty.Value {
+	v, _ = v.WrangleMarksDeep(func(mark any, path cty.Path) (ctymarks.WrangleAction, error) {
+		if _, ok := mark.(ExpressionContextMark); ok {
+			return ctymarks.WrangleDrop, nil
+		}
+		return nil, nil // Leave all other marks alone.
+	})
+	return v
+}
+
+func DiagnosticInExpression(diag *hcl.Diagnostic, val cty.Value) *hcl.Diagnostic {
+	return DiagnosticExpressionContext(val)(diag)
+}
+
+func DiagnosticExpressionContext(val cty.Value) DiagExprContext {
+	marks := cty.ValueMarksOfType[ExpressionContextMark](val)
+	for mark := range marks {
+		return func(diag *hcl.Diagnostic) *hcl.Diagnostic {
+			diag.Expression = *mark.expr
+			diag.EvalContext = mark.evalCtx
+			if diag.Subject == nil {
+				diag.Subject = diag.Expression.Range().Ptr()
+			}
+			return diag
+		}
+	}
+	return func(diag *hcl.Diagnostic) *hcl.Diagnostic { return diag }
+}
+
+type DiagExprContext func(*hcl.Diagnostic) *hcl.Diagnostic
+
+type BodyContextMark struct {
+	body *hcl.Body
+}
+
+func WithBodyContextMark(val cty.Value, body hcl.Body) cty.Value {
+	return val.Mark(BodyContextMark{body: &body})
+}
+
+func WithoutBodyContextMarks(v cty.Value) cty.Value {
+	v, _ = v.WrangleMarksDeep(func(mark any, path cty.Path) (ctymarks.WrangleAction, error) {
+		if _, ok := mark.(BodyContextMark); ok {
+			return ctymarks.WrangleDrop, nil
+		}
+		return nil, nil // Leave all other marks alone.
+	})
+	return v
+}
+
+func DiagnosticsInConfigBody(diags tfdiags.Diagnostics, val cty.Value, name string) tfdiags.Diagnostics {
+	marks := cty.ValueMarksOfType[BodyContextMark](val)
+	for mark := range marks {
+		return diags.InConfigBody(*mark.body, name)
+	}
+
+	return diags
+}
+
+func WithoutContextMarks(v cty.Value) cty.Value {
+	v, _ = v.WrangleMarksDeep(func(mark any, path cty.Path) (ctymarks.WrangleAction, error) {
+		if _, ok := mark.(ExpressionContextMark); ok {
+			return ctymarks.WrangleDrop, nil
+		}
+		if _, ok := mark.(BodyContextMark); ok {
 			return ctymarks.WrangleDrop, nil
 		}
 		return nil, nil // Leave all other marks alone.
