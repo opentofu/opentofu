@@ -8,6 +8,7 @@ package configgraph
 import (
 	"testing"
 
+	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
@@ -108,15 +109,12 @@ func TestOutputValue_Value(t *testing.T) {
 			},
 			cty.DynamicVal.Mark(exprs.EvalError),
 			tfdiags.New(
-				// FIXME: This should actually be reported as a sourceful
-				// diagnostic whose subject is the ConditionValuer's source
-				// range, but the check-checking codepath doesn't seem to be
-				// doing that correctly right now.
-				tfdiags.Sourceless(
-					tfdiags.Error,
-					"Module output value precondition failed",
-					"Failure Message\n\nThis problem was reported by the precondition at precondition:0,0.",
-				),
+				&hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  "Module output value precondition failed",
+					Detail:   "Failure Message\n\nThis problem was reported by the precondition at precondition:0,0.",
+					Subject:  &hcl.Range{Filename: "condition"},
+				},
 			),
 		},
 	})

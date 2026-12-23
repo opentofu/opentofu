@@ -222,8 +222,6 @@ func (p *planGlue) planDesiredDataResourceInstance(ctx context.Context, inst *ev
 	}
 
 	validateDiags := resourceType.ValidateConfig(ctx, inst.ConfigVal)
-	// FIXME Needs that InConfigBody thing, see (*DataResourceType).Read
-	// for more details, that's gotta be fixed too.
 	diags = diags.Append(validateDiags)
 	if diags.HasErrors() {
 		return ret, diags

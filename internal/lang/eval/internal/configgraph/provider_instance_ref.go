@@ -119,7 +119,7 @@ func ProviderInstanceFromValue(v cty.Value, forProvider addrs.Provider) (exprs.F
 
 func ProviderInstanceFromValuer(ctx context.Context, valuer *OnceValuer, forProvider addrs.Provider, forAddr fmt.Stringer) (exprs.FromValue[*ProviderInstance], tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, forAddr, "ProviderInstance")
-	v, diags := valuer.Value(ctx)
+	v, _, diags := valuer.Value(ctx)
 	if diags.HasErrors() {
 		return exprs.Unknown[*ProviderInstance]().Mark(exprs.EvalError), diags
 	}

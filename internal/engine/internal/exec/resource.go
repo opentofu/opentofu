@@ -99,6 +99,8 @@ type ManagedResourceObjectFinalPlan struct {
 	// to in the new state for this object, assuming it still exists once
 	// this change has been applied.
 	NewSkipDestroy bool
+
+	InConfigBody func(tfdiags.Diagnostics) tfdiags.Diagnostics
 }
 
 // IntoDeposed returns a new [ManagedResourceObjectFinalPlan] that represents
@@ -356,6 +358,8 @@ type ResourceInstanceObjectMeta struct {
 	OrphanActionReason plans.ResourceInstanceChangeActionReason
 
 	NestedCheckAddr *addrs.AbsCheck
+
+	InConfigBody func(tfdiags.Diagnostics) tfdiags.Diagnostics
 }
 
 // BuildResourceInstanceObjectMeta constructs a [ResourceInstanceObjectMeta]
@@ -404,6 +408,11 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 		// supersedes this.
 		ActionIfUnwanted:    exprs.Known(resources.IfUnwantedDelete),
 		NewActionIfUnwanted: exprs.Known(resources.IfUnwantedDelete),
+
+		// Start with a NO-OP
+		InConfigBody: func(d tfdiags.Diagnostics) tfdiags.Diagnostics {
+			return d
+		},
 	}
 
 	// The "action if unwanted" field has some special priority rules, so we
@@ -509,6 +518,10 @@ func BuildResourceInstanceObjectMeta[SV states.ValueOrJSONEquivalent](
 
 		if fromModule.NestedCheckAddr != nil {
 			ret.NestedCheckAddr = fromModule.NestedCheckAddr
+		}
+
+		if fromModule.InConfigBody != nil {
+			ret.InConfigBody = fromModule.InConfigBody
 		}
 
 		// TODO: Everything else

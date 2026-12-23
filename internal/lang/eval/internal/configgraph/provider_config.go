@@ -100,17 +100,18 @@ func (p *ProviderConfig) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.D
 }
 
 // Value implements exprs.Valuer.
-func (p *ProviderConfig) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (p *ProviderConfig) Value(ctx context.Context) (cty.Value, exprs.ValueSource, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, p.Addr, "Value")
+	src := exprs.ValueSource{Subject: MaybeHCLSourceRange(p.ValueSourceRange())}
 	selection, diags := p.decideInstances(ctx)
 	if diags.HasErrors() && selection == nil {
 		// If decideInstances fails for grapheval-related reasons, such as a
 		// dependency cycle, then it won't produce any result at all, but we
 		// still want to let the diagnostics propagate upwards so that the
 		// error gets reported.
-		return exprs.AsEvalError(cty.DynamicVal), diags
+		return exprs.AsEvalError(cty.DynamicVal), src, diags
 	}
-	return valueForInstances(ctx, selection), diags
+	return valueForInstances(ctx, selection), src, diags
 }
 
 // ValueSourceRange implements exprs.Valuer.

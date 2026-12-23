@@ -106,7 +106,7 @@ func compileProviderConfig(
 			// the main config body.
 			configValuer := configgraph.ValuerOnce(exprs.DerivedValuerContext(
 				exprs.NewClosure(configEvalable, instanceScope),
-				func(ctx context.Context, v cty.Value, diags tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
+				func(ctx context.Context, v cty.Value, _ exprs.ValueSource, diags tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
 					if len(repetitionMarks) != 0 {
 						v = v.WithMarks(repetitionMarks)
 					}

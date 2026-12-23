@@ -276,6 +276,11 @@ func (c *CompiledModuleInstance) ResourceInstanceObjectMeta(ctx context.Context,
 
 	ret.NestedCheckAddr = inst.NestedCheckAddr
 
+	ret.InConfigBody = func(d tfdiags.Diagnostics) tfdiags.Diagnostics {
+		_, src, _ := inst.ConfigValue(ctx)
+		return src.InConfigBody(d, inst.Addr.String())
+	}
+
 	// TODO: All of the other fields of ConfiguredResourceInstanceObjectMeta
 
 	return ret

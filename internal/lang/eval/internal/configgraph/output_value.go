@@ -17,7 +17,6 @@ import (
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
-	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/tfdiags"
@@ -53,7 +52,7 @@ type OutputValue struct {
 	// ephemeral regardless of whether the associated raw value was ephemeral.
 	ForceEphemeral bool
 
-	valueOnce grapheval.Once[cty.Value]
+	valueOnce exprs.ValueOnce
 }
 
 var _ exprs.Valuer = (*OutputValue)(nil)
@@ -82,10 +81,10 @@ func (o *OutputValue) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diag
 }
 
 // Value implements exprs.Valuer.
-func (o *OutputValue) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (o *OutputValue) Value(ctx context.Context) (cty.Value, exprs.ValueSource, tfdiags.Diagnostics) {
 	return o.valueOnce.Do(ctx, o.value, o.ValueSourceRange(), "Value of %s", o.Addr)
 }
-func (o *OutputValue) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (o *OutputValue) value(ctx context.Context) (cty.Value, exprs.ValueSource, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, o.Addr, "Value")
 	var diags tfdiags.Diagnostics
 
@@ -101,22 +100,23 @@ func (o *OutputValue) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics
 	if diags.HasErrors() {
 		// If the preconditions caused at least one error then we must
 		// not proceed any further.
-		return exprs.AsEvalError(cty.UnknownVal(o.TargetType.WithoutOptionalAttributesDeep())).WithMarks(preconditionMarks), diags
+		return exprs.AsEvalError(cty.UnknownVal(o.TargetType.WithoutOptionalAttributesDeep())).WithMarks(preconditionMarks),
+			exprs.ValueSource{Subject: MaybeHCLSourceRange(o.ValueSourceRange())},
+			diags
 	}
 
-	rawV, moreDiags := o.RawValue.Value(ctx)
+	rawV, src, moreDiags := o.RawValue.Value(ctx)
 	diags = diags.Append(moreDiags)
 	if o.TargetDefaults != nil {
 		rawV = o.TargetDefaults.Apply(rawV)
 	}
 	finalV, err := convert.Convert(rawV, o.TargetType)
 	if err != nil {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Invalid value for output value",
 			Detail:   fmt.Sprintf("Unsuitable value for output value %q: %s.", o.Addr.OutputValue.Name, tfdiags.FormatError(err)),
-			Subject:  MaybeHCLSourceRange(o.ValueSourceRange()),
-		})
+		}))
 		finalV = exprs.AsEvalError(cty.UnknownVal(o.TargetType.WithoutOptionalAttributesDeep())).WithMarks(preconditionMarks)
 	}
 
@@ -132,7 +132,7 @@ func (o *OutputValue) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics
 		finalV = finalV.Mark(marks.Ephemeral)
 	}
 
-	return finalV, diags
+	return finalV, src, diags
 }
 
 // ValueSourceRange implements exprs.Valuer.

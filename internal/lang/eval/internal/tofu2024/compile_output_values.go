@@ -15,6 +15,7 @@ import (
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/configs"
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/configgraph"
+	"github.com/opentofu/opentofu/internal/lang/evalchecks"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/tfdiags"
@@ -36,7 +37,7 @@ func compileModuleInstanceOutputValues(
 
 		value := configgraph.ValuerOnce(exprs.DerivedValuerContext(
 			exprs.NewClosure(exprs.EvalableHCLExpression(vc.Expr), declScope),
-			func(ctx context.Context, v cty.Value, diags tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
+			func(ctx context.Context, v cty.Value, src exprs.ValueSource, diags tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
 				_, vMarks := v.UnmarkDeep()
 
 				// From node_output.go
@@ -46,33 +47,32 @@ func compileModuleInstanceOutputValues(
 				// of a sensitive value that the user doesn't want to include there.
 				if moduleInstAddr.IsRoot() {
 					if !vc.Sensitive && vMarks.Has(marks.Sensitive) {
-						diags = diags.Append(&hcl.Diagnostic{
+						diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 							Severity: hcl.DiagError,
 							Summary:  "Output refers to sensitive values",
 							Detail: `To reduce the risk of accidentally exporting sensitive data that was intended to be only internal, OpenTofu requires that any root module output containing sensitive data be explicitly marked as sensitive, to confirm your intent.
 
 If you do intend to export this data, annotate the output value as sensitive by adding the following argument:
     sensitive = true`,
-							Subject: vc.DeclRange.Ptr(),
-						})
+							Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
+						}))
 					}
 					if vc.Ephemeral {
-						diags = diags.Append(&hcl.Diagnostic{
+						diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 							Severity: hcl.DiagError,
 							Summary:  "Invalid output configuration",
 							Detail:   "Root modules are not allowed to have outputs defined as ephemeral",
-							Subject:  vc.DeclRange.Ptr(),
-						})
+						}))
 					}
 				}
 
 				if !vc.Ephemeral && vMarks.Has(marks.Ephemeral) {
-					diags = diags.Append(&hcl.Diagnostic{
+					diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 						Severity: hcl.DiagError,
 						Summary:  "Output does not allow ephemeral value",
 						Detail:   "The value that was generated for the output is ephemeral, but it is not configured to allow one.",
-						Subject:  vc.UsageRange().Ptr(),
-					})
+						Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+					}))
 				}
 
 				marks, markDiags := dependsOn.Marks(ctx)

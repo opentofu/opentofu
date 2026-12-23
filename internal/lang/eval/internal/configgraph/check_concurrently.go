@@ -56,7 +56,7 @@ func (g *CheckGroup) CheckValuer(ctx context.Context, v exprs.Valuer) {
 		defer panicHandler()
 		// We use Value to make sure we're running the same codepath that
 		// normal evaluation would use, but we only care about the diags.
-		_, diags := v.Value(grapheval.ContextWithNewWorker(ctx))
+		_, _, diags := v.Value(grapheval.ContextWithNewWorker(ctx))
 		g.mu.Lock()
 		g.diags = g.diags.Append(diags)
 		g.mu.Unlock()

@@ -18,7 +18,6 @@ import (
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/checks"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
-	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/plans/objchange"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
@@ -68,7 +67,7 @@ type InputVariable struct {
 	// re-running whatever logic is behind the [InputVariable.FinalizeValue]
 	// implementation, which might involve side-effects that could produce
 	// different results
-	valueOnce grapheval.Once[cty.Value]
+	valueOnce exprs.ValueOnce
 }
 
 var _ exprs.Valuer = (*InputVariable)(nil)
@@ -87,28 +86,25 @@ func (i *InputVariable) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Di
 }
 
 // Value implements exprs.Valuer.
-func (i *InputVariable) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (i *InputVariable) Value(ctx context.Context) (cty.Value, exprs.ValueSource, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, i.Addr, "Value")
-	return i.valueOnce.Do(ctx, func(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-		return i.value(ctx)
-	}, i.ValueSourceRange(), "Value of %s", i.Addr)
+	return i.valueOnce.Do(ctx, i.value, i.ValueSourceRange(), "Value of %s", i.Addr)
 }
-func (i *InputVariable) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (i *InputVariable) value(ctx context.Context) (cty.Value, exprs.ValueSource, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 
-	rawV, moreDiags := i.RawValue.Value(ctx)
+	rawV, src, moreDiags := i.RawValue.Value(ctx)
 	diags = diags.Append(moreDiags)
 	if i.TargetDefaults != nil {
 		rawV = i.TargetDefaults.Apply(rawV)
 	}
 	finalV, err := convert.Convert(rawV, i.TargetType)
 	if err != nil {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Invalid value for input variable",
 			Detail:   fmt.Sprintf("Unsuitable value for variable %q: %s.", i.Addr.Variable.Name, tfdiags.FormatError(err)),
-			Subject:  MaybeHCLSourceRange(i.ValueSourceRange()),
-		})
+		}))
 		finalV = exprs.AsEvalError(cty.UnknownVal(i.TargetType.WithoutOptionalAttributesDeep()))
 	}
 
@@ -139,7 +135,7 @@ func (i *InputVariable) value(ctx context.Context) (cty.Value, tfdiags.Diagnosti
 	if i.CompileValidationRules != nil {
 		validationMarks, moreDiags = CheckAllRules(ctx,
 			i.CompileValidationRules(ctx, finalV),
-			func(ruleDeclRange tfdiags.SourceRange, status checks.Status, errMsg string) tfdiags.Diagnostics {
+			func(ruleDeclRange tfdiags.SourceRange, src exprs.ValueSource, status checks.Status, errMsg string) tfdiags.Diagnostics {
 				checks.ReportCheckInContext(ctx, i.Addr, addrs.InputValidation, status, errMsg)
 				var diags tfdiags.Diagnostics
 				if status == checks.StatusFail {
@@ -148,12 +144,12 @@ func (i *InputVariable) value(ctx context.Context) (cty.Value, tfdiags.Diagnosti
 					if valueRange != nil {
 						srcRange = valueRange.ToHCL().Ptr()
 					}
-					diags = diags.Append(&hcl.Diagnostic{
+					diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 						Severity: checks.SeverityFromContext(ctx, i.Addr).ToHCL(),
 						Summary:  "Invalid value for variable",
 						Detail:   fmt.Sprintf("%s\n\nThis problem was reported by the validation rule at %s.", errMsg, ruleDeclRange.StartString()),
 						Subject:  srcRange,
-					})
+					}))
 				}
 				return diags
 			},
@@ -168,7 +164,7 @@ func (i *InputVariable) value(ctx context.Context) (cty.Value, tfdiags.Diagnosti
 		// reported.
 		finalV = exprs.AsEvalError(cty.UnknownVal(i.TargetType.WithoutOptionalAttributesDeep())).WithMarks(validationMarks)
 	}
-	return finalV.WithMarks(validationMarks), diags
+	return finalV.WithMarks(validationMarks), src, diags
 }
 
 // ValueSourceRange implements exprs.Valuer.

@@ -130,7 +130,7 @@ func TestResourceDependencyAnalysis(t *testing.T) {
 			// of the resource instances, since we don't yet know which one would
 			// be selected once the index is known.
 			resultValuer := inst.ResultValuer(ctx)
-			got, diags := resultValuer.Value(ctx)
+			got, _, diags := resultValuer.Value(ctx)
 			if diags.HasErrors() {
 				t.Errorf("unexpected errors: %s", diags.Err().Error())
 			}

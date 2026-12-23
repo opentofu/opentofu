@@ -77,6 +77,8 @@ func TestCompiler_resourceInstanceBasics(t *testing.T) {
 	sourceGraph := builder.Finish()
 	t.Log("source graph:\n" + sourceGraph.DebugRepr())
 
+	inConfigBody := func(d tfdiags.Diagnostics) tfdiags.Diagnostics { return d }
+
 	// The rest of this is approximating what the apply phase might do, although
 	// only the part that relates to this package in particular since we're
 	// focused only on testing the compiler and our ability to execute what
@@ -90,6 +92,7 @@ func TestCompiler_resourceInstanceBasics(t *testing.T) {
 				Addr:             instAddr.CurrentObject(),
 				ProviderInstance: exprs.Known(providerInstAddr),
 				ResourceType:     instAddr.Resource.Resource.Type,
+				InConfigBody:     inConfigBody,
 			}, nil
 		},
 		ResourceInstanceDesiredFunc: func(ctx context.Context, meta *exec.ResourceInstanceObjectMeta) (*eval.DesiredResourceInstance, tfdiags.Diagnostics) {
@@ -129,6 +132,7 @@ func TestCompiler_resourceInstanceBasics(t *testing.T) {
 				ConfigVal:     desired.ConfigVal,
 				PriorStateVal: prior.State.Value,
 				PlannedVal:    plannedVal,
+				InConfigBody:  inConfigBody,
 			}, nil
 		},
 		ManagedApplyFunc: func(ctx context.Context, plan *exec.ManagedResourceObjectFinalPlan, fallback *exec.ResourceInstanceObject) (*exec.ResourceInstanceObject, tfdiags.Diagnostics) {
@@ -199,6 +203,7 @@ func TestCompiler_resourceInstanceBasics(t *testing.T) {
 					PriorStateVal: cty.ObjectVal(map[string]cty.Value{
 						"name": cty.StringVal("prior"),
 					}),
+					InConfigBody: inConfigBody,
 				},
 				(*exec.ResourceInstanceObject)(nil),
 			},
@@ -245,7 +250,8 @@ func TestCompiler_resourceInstanceBasics(t *testing.T) {
 				PriorStateVal: cty.ObjectVal(map[string]cty.Value{
 					"name": cty.StringVal("prior"),
 				}),
-				PlannedVal: wantValue,
+				PlannedVal:   wantValue,
+				InConfigBody: inConfigBody,
 			},
 		},
 		{
@@ -255,6 +261,7 @@ func TestCompiler_resourceInstanceBasics(t *testing.T) {
 					Addr:             resourceInstAddr.CurrentObject(),
 					ProviderInstance: exprs.Known(providerInstAddr),
 					ResourceType:     resourceInstAddr.Resource.Resource.Type,
+					InConfigBody:     inConfigBody,
 				},
 			},
 			Result: &eval.DesiredResourceInstance{
@@ -271,6 +278,7 @@ func TestCompiler_resourceInstanceBasics(t *testing.T) {
 				Addr:             resourceInstAddr.CurrentObject(),
 				ProviderInstance: exprs.Known(providerInstAddr),
 				ResourceType:     resourceInstAddr.Resource.Resource.Type,
+				InConfigBody:     inConfigBody,
 			},
 		},
 		{
@@ -297,7 +305,10 @@ func TestCompiler_resourceInstanceBasics(t *testing.T) {
 			},
 		},
 	}
-	if diff := gcmp.Diff(wantLog, gotLog, ctydebug.CmpOptions); diff != "" {
+	equateInConfigBody := gcmp.Comparer(func(a, b func(tfdiags.Diagnostics) tfdiags.Diagnostics) bool {
+		return (a != nil) == (b != nil)
+	})
+	if diff := gcmp.Diff(wantLog, gotLog, ctydebug.CmpOptions, equateInConfigBody); diff != "" {
 		t.Errorf("wrong ExecContext calls: %s", diff)
 	}
 }

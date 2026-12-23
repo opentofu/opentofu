@@ -68,11 +68,11 @@ func AsEvalError(v cty.Value) cty.Value {
 // This is designed for concise use in a return statement in a function that's
 // returning both a value and some diagnostics produced from somewhere else,
 // to ensure that the [EvalError] mark still gets applied when appropriate.
-func EvalResult(v cty.Value, diags tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
+func EvalResult(v cty.Value, src ValueSource, diags tfdiags.Diagnostics) (cty.Value, ValueSource, tfdiags.Diagnostics) {
 	if diags.HasErrors() {
-		return AsEvalError(v), diags
+		return AsEvalError(v), src, diags
 	}
-	return v, diags
+	return v, src, diags
 }
 
 // IsEvalError returns true if the given value is directly marked with

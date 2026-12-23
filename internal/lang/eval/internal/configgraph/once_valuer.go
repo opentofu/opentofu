@@ -15,7 +15,6 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/lang/exprs"
-	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
 
@@ -38,7 +37,7 @@ type OnceValuer struct {
 	label     string
 	labelArgs []any
 
-	once  grapheval.Once[cty.Value]
+	once  exprs.ValueOnce
 	inner exprs.Valuer
 }
 
@@ -48,10 +47,8 @@ func (v *OnceValuer) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagn
 }
 
 // Value implements exprs.Valuer.
-func (v *OnceValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-	return v.once.Do(ctx, func(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-		return v.inner.Value(ctx)
-	}, v.inner.ValueSourceRange(), v.label, v.labelArgs...)
+func (v *OnceValuer) Value(ctx context.Context) (cty.Value, exprs.ValueSource, tfdiags.Diagnostics) {
+	return v.once.Do(ctx, v.inner.Value, v.inner.ValueSourceRange(), v.label, v.labelArgs...)
 }
 
 // ValueSourceRange implements exprs.Valuer.

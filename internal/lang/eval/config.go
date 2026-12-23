@@ -150,7 +150,7 @@ type RootModuleOutput struct {
 func CollectRootModuleOutputs(ctx context.Context, rootModuleInstance evalglue.CompiledModuleInstance) RootModuleOutputs {
 	// We need to collect the root module outputs, ignoring diags as they have
 	// already been reported by checkAll.
-	outputsVal, _ := rootModuleInstance.ResultValuer(ctx).Value(ctx)
+	outputsVal, _, _ := rootModuleInstance.ResultValuer(ctx).Value(ctx)
 
 	result := RootModuleOutputs{}
 	for key, val := range outputsVal.AsValueMap() {

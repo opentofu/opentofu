@@ -97,7 +97,7 @@ func (m *ModuleCallInstance) InputsValue(ctx context.Context) (cty.Value, tfdiag
 	// can coalesce around a single call to m.Glue.ValidateInputs, which is
 	// likely to cause a provider RPC request.
 	return m.validatedInputs.Do(ctx, func(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-		inputsVal, diags := m.InputsValuer.Value(ctx)
+		inputsVal, _, diags := m.InputsValuer.Value(ctx)
 		if diags.HasErrors() {
 			return cty.DynamicVal, diags
 		}
@@ -119,7 +119,7 @@ func (m *ModuleCallInstance) InputsValue(ctx context.Context) (cty.Value, tfdiag
 }
 
 // Value implements exprs.Valuer.
-func (m *ModuleCallInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (m *ModuleCallInstance) Value(ctx context.Context) (cty.Value, exprs.ValueSource, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, m.ModuleInstanceAddr, "Value")
 	// The actual result value is decided by our caller, which is expected
 	// to know how to actually find, compile, and evaluate the target module.

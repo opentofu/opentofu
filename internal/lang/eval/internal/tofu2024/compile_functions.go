@@ -61,7 +61,7 @@ func compileProviderFunctions(
 			return fn, diags
 		}
 
-		pv, moreDiags := providers(ctx, localAddr).Value(ctx)
+		pv, _, moreDiags := providers(ctx, localAddr).Value(ctx)
 		diags = diags.Append(moreDiags)
 		if diags.HasErrors() {
 			return fn, diags
@@ -70,6 +70,7 @@ func compileProviderFunctions(
 		maybeProvider, err := configgraph.ProviderInstanceFromValue(pv, reqdProvider.Type)
 		maybeProvider, providerMarks := maybeProvider.Unmark()
 		if err != nil {
+			// TODO better error handling
 			diags = diags.Append(err)
 			return fn, diags
 		}
