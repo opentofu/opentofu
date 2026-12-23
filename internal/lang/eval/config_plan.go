@@ -149,11 +149,14 @@ func (p *planningEvalGlue) ResourceInstanceValue(ctx context.Context, ri *config
 	var diags tfdiags.Diagnostics
 
 	// We want to strip the resource instance marks, but not eval error marks as that will help decide how to handle the resource's desired status
-	configVal = configgraph.WithoutResourceInstanceMarks(configVal)
+	santizedConfigVal := configgraph.WithoutResourceInstanceMarks(configVal)
+
+	// We also want to strip out the exprs context
+	santizedConfigVal = exprs.WithoutContextMarks(santizedConfigVal)
 
 	desired := &DesiredResourceInstance{
 		Addr:                      ri.Addr,
-		ConfigVal:                 configVal,
+		ConfigVal:                 santizedConfigVal,
 		RequiredResourceInstances: riDeps,
 		IgnoreChangesPaths:        ri.IgnoreChangesPaths,
 		ReplaceTriggeredBy:        ri.ReplaceTriggeredBy,

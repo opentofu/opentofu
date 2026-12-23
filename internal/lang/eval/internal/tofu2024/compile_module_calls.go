@@ -137,7 +137,8 @@ func compileModuleInstanceModuleCalls(
 				inst.Glue = &moduleCallInstanceGlue{
 					callInstNode: inst,
 					validateInputs: func(ctx context.Context, v cty.Value) tfdiags.Diagnostics {
-						return mod.ValidateModuleInputs(ctx, v)
+						diags := mod.ValidateModuleInputs(ctx, v)
+						return exprs.DiagnosticsInConfigBody(diags, v, calleeAddr.String())
 					},
 					compileChild: func(ctx context.Context, inputs cty.Value, providersFromParent configgraph.CompileProviderConfigRef) (exprs.FromValue[evalglue.CompiledModuleInstance], tfdiags.Diagnostics) {
 						var diags tfdiags.Diagnostics

@@ -96,7 +96,7 @@ func PrepareOutgoingValue(v cty.Value) cty.Value {
 	// own [ResourceInstanceMark], and the [exprs.EvalError] mark used to
 	// represent when something has been derived from an unknown value
 	// used as the placeholder for an evaluation error.
-	return WithoutResourceInstanceMarks(exprs.WithoutEvalErrorMarks(v))
+	return WithoutResourceInstanceMarks(exprs.WithoutEvalErrorMarks(exprs.WithoutContextMarks(v)))
 }
 
 // prepareResourceInstanceResult returns a modified version of the given value

@@ -125,12 +125,11 @@ func ProviderInstanceFromValuer(ctx context.Context, valuer *OnceValuer, forProv
 	}
 	inst, err := ProviderInstanceFromValue(v, forProvider)
 	if err != nil {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(exprs.DiagnosticInExpression(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Invalid provider instance reference",
 			Detail:   fmt.Sprintf("Unsuitable provider selection for %s: %s.", forAddr, tfdiags.FormatError(err)),
-			Subject:  MaybeHCLSourceRange(valuer.ValueSourceRange()),
-		})
+		}, v))
 		return inst.Mark(exprs.EvalError), diags
 	}
 	return inst, diags

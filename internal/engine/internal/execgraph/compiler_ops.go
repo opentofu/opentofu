@@ -148,7 +148,11 @@ func (c *compiler) compileOpManagedFinalPlan(operands *compilerOperands) nodeExe
 		}
 
 		ret, moreDiags := ops.ManagedFinalPlan(ctx, metadata, desired, prior, initialPlanned)
-		diags = diags.Append(moreDiags)
+		diags = diags.Append(metadata.InConfigBody(moreDiags))
+		if ret != nil {
+			// Passthrough behind the scenes
+			ret.InConfigBody = metadata.InConfigBody
+		}
 		return ret, !diags.HasErrors(), diags
 	}
 }
@@ -176,7 +180,11 @@ func (c *compiler) compileOpManagedFinalPlanForget(operands *compilerOperands) n
 		}
 
 		ret, moreDiags := ops.ManagedFinalPlanForget(ctx, metadata, prior)
-		diags = diags.Append(moreDiags)
+		diags = diags.Append(metadata.InConfigBody(moreDiags))
+		if ret != nil {
+			// Passthrough behind the scenes
+			ret.InConfigBody = metadata.InConfigBody
+		}
 		return ret, !diags.HasErrors(), diags
 	}
 }
@@ -209,7 +217,7 @@ func (c *compiler) compileOpManagedApply(operands *compilerOperands) nodeExecute
 		}
 
 		ret, moreDiags := ops.ManagedApply(ctx, finalPlan, fallback)
-		diags = diags.Append(moreDiags)
+		diags = diags.Append(finalPlan.InConfigBody(moreDiags))
 		// TODO: Also call ops.ResourceInstancePostconditions if we produced a non-nil result
 		log.Printf("[WARN] opManagedApply doesn't yet handle postconditions")
 
@@ -239,7 +247,7 @@ func (c *compiler) compileOpManagedForget(operands *compilerOperands) nodeExecut
 		}
 
 		ret, moreDiags := ops.ManagedForget(ctx, finalPlan)
-		diags = diags.Append(moreDiags)
+		diags = diags.Append(finalPlan.InConfigBody(moreDiags))
 		return ret, !diags.HasErrors(), diags
 	}
 }
@@ -289,7 +297,7 @@ func (c *compiler) compileOpManagedPrepareDepose(operands *compilerOperands) nod
 		}
 
 		deposedKey, ok, moreDiags := getDeposedKey(ctx)
-		diags = diags.Append(moreDiags)
+		diags = diags.Append(finalPlan.InConfigBody(moreDiags))
 		if !ok {
 			return nil, false, diags
 		}
@@ -327,7 +335,7 @@ func (c *compiler) compileOpManagedPerformDepose(operands *compilerOperands) nod
 		}
 
 		ret, moreDiags := ops.ManagedPerformDepose(ctx, currentObj, deletePlan)
-		diags = diags.Append(moreDiags)
+		diags = diags.Append(deletePlan.InConfigBody(moreDiags))
 
 		if !diags.HasErrors() {
 			// Some correctness checks just to help us catch bugs in the
@@ -451,7 +459,7 @@ func (c *compiler) compileOpDataRead(operands *compilerOperands) nodeExecuteRaw 
 		}
 
 		ret, moreDiags := ops.DataRead(ctx, metadata, desired)
-		diags = diags.Append(moreDiags)
+		diags = diags.Append(metadata.InConfigBody(moreDiags))
 		// TODO: Also call ops.ResourceInstancePostconditions
 		log.Printf("[WARN] opDataRead doesn't yet handle postconditions")
 		return ret, !diags.HasErrors(), diags
@@ -480,7 +488,7 @@ func (c *compiler) compileOpDataDestroy(operands *compilerOperands) nodeExecuteR
 		}
 
 		moreDiags = ops.DataDestroy(ctx, metadata)
-		diags = diags.Append(moreDiags)
+		diags = diags.Append(metadata.InConfigBody(moreDiags))
 		// TODO: Also call ops.ResourceInstancePostconditions
 		log.Printf("[WARN] opDataDestroy doesn't yet handle postconditions")
 
