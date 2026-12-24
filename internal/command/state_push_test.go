@@ -7,6 +7,7 @@ package command
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/opentofu/opentofu/internal/command/workdir"
 	"github.com/opentofu/opentofu/internal/encryption"
 	"github.com/opentofu/opentofu/internal/states"
+	"github.com/opentofu/opentofu/internal/states/statefile"
 )
 
 func TestStatePush_empty(t *testing.T) {
@@ -296,6 +298,77 @@ func TestStatePush_forceRemoteState(t *testing.T) {
 	output := done(t)
 	if pushCode != 0 {
 		t.Fatalf("bad code: %d\noutput:\n%s", pushCode, output.All())
+	}
+}
+
+func TestStatePush_encryptedSourceState(t *testing.T) {
+	// Simulate the errored.tfstate recovery flow: an encrypted state file
+	// written by a failed apply pushed with the same encryption config.
+	td := t.TempDir()
+	testCopyDir(t, testFixturePath("state-push-good"), td)
+	t.Chdir(td)
+
+	const passphrase = "a-throwaway-passphrase"
+	t.Setenv("TF_ENCRYPTION", `
+key_provider "pbkdf2" "state" {
+  passphrase = "`+passphrase+`"
+  iterations = 200000
+}
+method "aes_gcm" "state" {
+  keys = key_provider.pbkdf2.state
+}
+state {
+  method   = method.aes_gcm.state
+  enforced = true
+}
+`)
+
+	expected := testStateRead(t, "replace.tfstate")
+
+	var m Meta
+	m.WorkingDir = workdir.NewDir(".")
+	enc, encDiags := m.Encryption(t.Context())
+	if encDiags.HasErrors() {
+		t.Fatalf("failed to load encryption config: %s", encDiags.Err())
+	}
+
+	srcFile, err := os.Create("errored.tfstate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := statefile.Write(statefile.New(expected, "test-lineage", 1), srcFile, enc.State()); err != nil {
+		t.Fatal(err)
+	}
+	srcFile.Close()
+
+	p := testProvider()
+	view, done := testView(t)
+
+	meta := Meta{
+		WorkingDir:       workdir.NewDir("."),
+		testingOverrides: metaOverridesForProvider(p),
+		View:             view,
+	}
+
+	code := RunCommander(t, StatePushCommander(), meta, []string{"errored.tfstate"})
+	output := done(t)
+	if code != 0 {
+		t.Fatalf("bad: %d\n\n%s", code, output.Stderr())
+	}
+
+	// The destination local backend is initialized with the same encryption
+	// configuration, so the pushed state is written encrypted there too.
+	f, err := os.Open("local-state.tfstate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	actualState, err := statefile.Read(f, enc.State())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !actualState.State.Equal(expected) {
+		t.Fatalf("bad: %#v", actualState.State)
 	}
 }
 
