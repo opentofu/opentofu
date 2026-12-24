@@ -86,8 +86,16 @@ func (c StatePushCommand) Execute(args *arguments.StatePush, view views.State) i
 		r = f
 	}
 
-	// Read the state
-	srcStateFile, err := statefile.Read(r, encryption.StateEncryptionDisabled()) // Assume the given statefile is not encrypted
+	// Read the state. The source file may be encrypted, for example the
+	// errored.tfstate backup written by a failed apply, which is encrypted
+	// with the same config as the backend.
+	pushEnc := enc.State()
+	if args.StateSrc == "-" {
+		// Data from stdin is expected to be plaintext, e.g. the output of
+		// "tofu state pull" or a plain JSON state file.
+		pushEnc = encryption.StateEncryptionDisabled()
+	}
+	srcStateFile, err := statefile.Read(r, pushEnc)
 	if c, ok := r.(io.Closer); ok {
 		// Close the reader if possible right now since we're done with it.
 		c.Close()
