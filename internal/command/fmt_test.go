@@ -462,6 +462,77 @@ func TestFmt_check(t *testing.T) {
 	}
 }
 
+func TestFmt_checkDiffNoList(t *testing.T) {
+	tempDir := fmtFixtureWriteDir(t)
+	targetFile := filepath.Join(tempDir, fmtFixture.filename)
+
+	view, done := testView(t)
+
+	meta := Meta{
+		WorkingDir:       workdir.NewDir("."),
+		testingOverrides: metaOverridesForProvider(testProvider()),
+		View:             view,
+	}
+
+	args := []string{
+		"-check",
+		"-diff",
+		"-list=false",
+		targetFile,
+	}
+	code := RunCommander(t, FmtCommander(nil), meta, args)
+	output := done(t)
+	if code != 3 {
+		t.Fatalf("wrong exit code. expected 3, got %d. errors:\n%s", code, output.Stderr())
+	}
+
+	stdout := output.Stdout()
+	expected := fmt.Sprintf("-%s+%s", fmtFixture.input, fmtFixture.golden)
+	if !strings.Contains(stdout, expected) {
+		t.Fatalf("expected stdout:\n%s\n\nto include diff:\n%q", stdout, expected)
+	}
+	if strings.HasPrefix(stdout, targetFile+"\n") {
+		t.Fatalf("expected -list=false to suppress separate filename listing, got:\n%s", stdout)
+	}
+
+	got, err := os.ReadFile(targetFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(string(fmtFixture.input), string(got)); diff != "" {
+		t.Fatalf("expected file to remain unchanged:\n%s", diff)
+	}
+}
+
+func TestFmt_checkDiffStdin(t *testing.T) {
+	input := new(bytes.Buffer)
+	input.Write(fmtFixture.input)
+
+	view, done := testView(t)
+
+	meta := Meta{
+		WorkingDir:       workdir.NewDir("."),
+		testingOverrides: metaOverridesForProvider(testProvider()),
+		View:             view,
+	}
+
+	args := []string{
+		"-check",
+		"-diff",
+		"-",
+	}
+	code := RunCommander(t, FmtCommander(input), meta, args)
+	output := done(t)
+	if code != 3 {
+		t.Fatalf("wrong exit code. expected 3, got %d. errors:\n%s", code, output.Stderr())
+	}
+
+	expected := fmt.Sprintf("-%s+%s", fmtFixture.input, fmtFixture.golden)
+	if actual := output.Stdout(); !strings.Contains(actual, expected) {
+		t.Fatalf("expected stdout:\n%s\n\nto include diff:\n%q", actual, expected)
+	}
+}
+
 func TestFmt_checkStdin(t *testing.T) {
 	input := new(bytes.Buffer)
 	input.Write(fmtFixture.input)

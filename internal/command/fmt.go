@@ -68,42 +68,25 @@ func (c FmtCommand) Execute(args *arguments.Fmt, view views.Fmt) int {
 		c.input = os.Stdin
 	}
 
-	var output io.Writer
-	list := args.List // preserve the original value of -list
 	if args.Check {
-		// set to true so we can use the list output to check
-		// if the input needs formatting
-		args.List = true
 		args.Write = false
-		output = &bytes.Buffer{}
-	} else {
-		output = view.UserOutputWriter()
 	}
 
-	diags := c.fmt(args.Paths, c.input, output, *args)
+	diags, changed := c.fmt(args.Paths, c.input, view.UserOutputWriter(), *args)
 	view.Diagnostics(diags)
 	if diags.HasErrors() {
 		return 2
 	}
 
-	if args.Check {
-		buf := output.(*bytes.Buffer)
-		ok := buf.Len() == 0
-		if list {
-			if _, err := io.Copy(view.UserOutputWriter(), buf); err != nil {
-				log.Printf("[ERROR] Unable to write UI output: %s", err)
-			}
-		}
-		if !ok {
-			return 3
-		}
-		return 0
+	if args.Check && changed {
+		return 3
 	}
 	return 0
 }
 
-func (c *FmtCommand) fmt(paths []string, stdin io.Reader, stdout io.Writer, args arguments.Fmt) tfdiags.Diagnostics {
+func (c *FmtCommand) fmt(paths []string, stdin io.Reader, stdout io.Writer, args arguments.Fmt) (tfdiags.Diagnostics, bool) {
 	var diags tfdiags.Diagnostics
+	changed := false
 
 	if len(paths) == 0 { // Assuming stdin, then.
 		if args.Write {
@@ -112,11 +95,11 @@ func (c *FmtCommand) fmt(paths []string, stdin io.Reader, stdout io.Writer, args
 				"Invalid arguments",
 				"Option -write cannot be used when reading from stdin",
 			))
-			return diags
+			return diags, false
 		}
-		fileDiags := c.processFile("<stdin>", stdin, stdout, args)
+		fileDiags, fileChanged := c.processFile("<stdin>", stdin, stdout, args)
 		diags = diags.Append(fileDiags)
-		return diags
+		return diags, fileChanged
 	}
 
 	for _, path := range paths {
@@ -127,11 +110,12 @@ func (c *FmtCommand) fmt(paths []string, stdin io.Reader, stdout io.Writer, args
 				"Invalid file or directory path",
 				fmt.Sprintf("No file or directory at %s", path),
 			))
-			return diags
+			return diags, changed
 		}
 		if info.IsDir() {
-			dirDiags := c.processDir(path, stdout, args)
+			dirDiags, dirChanged := c.processDir(path, stdout, args)
 			diags = diags.Append(dirDiags)
+			changed = changed || dirChanged
 		} else {
 			fmtd := false
 			for _, ext := range fmtSupportedExts {
@@ -148,8 +132,9 @@ func (c *FmtCommand) fmt(paths []string, stdin io.Reader, stdout io.Writer, args
 						continue
 					}
 
-					fileDiags := c.processFile(path, f, stdout, args)
+					fileDiags, fileChanged := c.processFile(path, f, stdout, args)
 					diags = diags.Append(fileDiags)
+					changed = changed || fileChanged
 					_ = f.Close()
 
 					// Take note that we processed the file.
@@ -171,10 +156,10 @@ func (c *FmtCommand) fmt(paths []string, stdin io.Reader, stdout io.Writer, args
 		}
 	}
 
-	return diags
+	return diags, changed
 }
 
-func (c *FmtCommand) processFile(path string, r io.Reader, w io.Writer, args arguments.Fmt) tfdiags.Diagnostics {
+func (c *FmtCommand) processFile(path string, r io.Reader, w io.Writer, args arguments.Fmt) (tfdiags.Diagnostics, bool) {
 	var diags tfdiags.Diagnostics
 
 	log.Printf("[TRACE] tofu fmt: Formatting %s", path)
@@ -186,7 +171,7 @@ func (c *FmtCommand) processFile(path string, r io.Reader, w io.Writer, args arg
 			"Failed to read file",
 			fmt.Sprintf("Failed to load the content of the %q file", path),
 		))
-		return diags
+		return diags, false
 	}
 
 	// Register this path as a synthetic configuration source, so that any
@@ -199,12 +184,13 @@ func (c *FmtCommand) processFile(path string, r io.Reader, w io.Writer, args arg
 	_, syntaxDiags := hclsyntax.ParseConfig(src, path, hcl.Pos{Line: 1, Column: 1})
 	if syntaxDiags.HasErrors() {
 		diags = diags.Append(syntaxDiags)
-		return diags
+		return diags, false
 	}
 
 	result := c.formatSourceCode(src, path)
+	changed := !bytes.Equal(src, result)
 
-	if !bytes.Equal(src, result) {
+	if changed {
 		// Something was changed
 		if args.List {
 			_, _ = fmt.Fprintln(w, path)
@@ -217,7 +203,7 @@ func (c *FmtCommand) processFile(path string, r io.Reader, w io.Writer, args arg
 					"Writing formatted file failed",
 					fmt.Sprintf("Failed to write %s", path),
 				))
-				return diags
+				return diags, changed
 			}
 		}
 		if args.Diff {
@@ -228,19 +214,19 @@ func (c *FmtCommand) processFile(path string, r io.Reader, w io.Writer, args arg
 					"Failed to generate diff",
 					fmt.Sprintf("Failed to generate diff for %s: %s", path, err),
 				))
-				return diags
+				return diags, changed
 			}
 			if _, err := w.Write(diff); err != nil {
 				return diags.Append(tfdiags.Sourceless(
 					tfdiags.Error,
 					"Failed to write format diff",
 					err.Error(),
-				))
+				)), changed
 			}
 		}
 	}
 
-	if !args.List && !args.Write && !args.Diff {
+	if !args.List && !args.Write && !args.Diff && !args.Check {
 		_, err = w.Write(result)
 		if err != nil {
 			diags = diags.Append(tfdiags.Sourceless(
@@ -251,11 +237,12 @@ func (c *FmtCommand) processFile(path string, r io.Reader, w io.Writer, args arg
 		}
 	}
 
-	return diags
+	return diags, changed
 }
 
-func (c *FmtCommand) processDir(path string, stdout io.Writer, args arguments.Fmt) tfdiags.Diagnostics {
+func (c *FmtCommand) processDir(path string, stdout io.Writer, args arguments.Fmt) (tfdiags.Diagnostics, bool) {
 	var diags tfdiags.Diagnostics
+	changed := false
 
 	log.Printf("[TRACE] tofu fmt: looking for files in %s", path)
 
@@ -277,7 +264,7 @@ func (c *FmtCommand) processDir(path string, stdout io.Writer, args arguments.Fm
 				fmt.Sprintf("Cannot read directory %s", path),
 			))
 		}
-		return diags
+		return diags, false
 	}
 
 	for _, info := range entries {
@@ -288,8 +275,9 @@ func (c *FmtCommand) processDir(path string, stdout io.Writer, args arguments.Fm
 		subPath := filepath.Join(path, name)
 		if info.IsDir() {
 			if args.Recursive {
-				subDiags := c.processDir(subPath, stdout, args)
+				subDiags, subChanged := c.processDir(subPath, stdout, args)
 				diags = diags.Append(subDiags)
+				changed = changed || subChanged
 			}
 
 			// We do not recurse into child directories by default because we
@@ -312,8 +300,9 @@ func (c *FmtCommand) processDir(path string, stdout io.Writer, args arguments.Fm
 					continue
 				}
 
-				fileDiags := c.processFile(subPath, f, stdout, args)
+				fileDiags, fileChanged := c.processFile(subPath, f, stdout, args)
 				diags = diags.Append(fileDiags)
+				changed = changed || fileChanged
 				_ = f.Close()
 
 				// Don't need to check the remaining extensions.
@@ -322,7 +311,7 @@ func (c *FmtCommand) processDir(path string, stdout io.Writer, args arguments.Fm
 		}
 	}
 
-	return diags
+	return diags, changed
 }
 
 // formatSourceCode is the formatting logic itself, applied to each file that
