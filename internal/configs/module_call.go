@@ -193,8 +193,7 @@ func (mc *ModuleCall) decodeStaticFields(ctx context.Context, eval *StaticEvalua
 func sanitizeSource(sourceAddr addrs.ModuleSource, fullPath, sanitizeDir string) (addrs.ModuleSource, error) {
 	givenPath, err := filepath.EvalSymlinks(fullPath)
 	if err != nil {
-		log.Printf("[DEBUG] Unable to follow module source %s: %s", fullPath, err.Error())
-		return sourceAddr, nil
+		return nil, fmt.Errorf("unable to follow module source %s: %w", fullPath, err)
 	}
 
 	rootPath, err := filepath.Abs(sanitizeDir)
@@ -224,12 +223,25 @@ func sanitizeRemoteSource(sourceAddr addrs.ModuleSource, sanitizeDir string) (ad
 	packageAddr := addr.Package
 	pkgLoc := packageAddr.String()
 
-	filePrefix := "file://"
-	pkgLoc, hasPrefix := strings.CutPrefix(pkgLoc, filePrefix)
-	if !hasPrefix {
-		filePrefix = "file::" + filePrefix
-		pkgLoc, hasPrefix = strings.CutPrefix(pkgLoc, filePrefix)
+	potentialFilePrefixes := []string{
+		"file::",
+		"file:",
 	}
+
+	var hasPrefix bool
+outer:
+	for {
+		for _, filePrefix := range potentialFilePrefixes {
+			// go-getter prefixes are case insensitive
+			if len(filePrefix) <= len(pkgLoc) && strings.EqualFold(filePrefix, pkgLoc[:len(filePrefix)]) {
+				pkgLoc = pkgLoc[len(filePrefix):]
+				hasPrefix = true
+				continue outer
+			}
+		}
+		break
+	}
+
 	if !hasPrefix {
 		return sourceAddr, nil
 	}
@@ -289,7 +301,7 @@ func (mc *ModuleCall) decodeStaticSource(ctx context.Context, eval *StaticEvalua
 
 			if err == nil && sanitizeDir != nil {
 				mc.SourceAddr, err = sanitizeRemoteSource(mc.SourceAddr, *sanitizeDir)
-				if err != nil {
+				if err == nil {
 					mc.SourceAddr, err = sanitizeLocalSource(mc.SourceAddr, *sanitizeDir)
 				}
 			}
