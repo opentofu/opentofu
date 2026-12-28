@@ -201,6 +201,13 @@ func (g *reusingGetter) getWithGoGetter(ctx context.Context, instPath, packageAd
 			Decompressors: goGetterDecompressors,
 			Getters:       g.getters,
 			Ctx:           ctx,
+
+			// Don't allow symlinks or their contents from outside of the installPath
+			// Depending on how go-getter is used, this is sometimes defaulted to true, but not
+			// always and at all levels.
+			//
+			// Setting it here enforces the security checks uniformly
+			DisableSymlinks: true,
 		}
 		err = client.Get()
 		if err != nil {
