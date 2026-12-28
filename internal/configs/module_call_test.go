@@ -450,86 +450,124 @@ variable "path" {
 // and ensures remote modules can't fake a remote module as local to bypass
 // security protections.
 func Test_sanitizeRemoteSource(t *testing.T) {
-	localDir := t.TempDir()
-	modulesDir := t.TempDir()
-
 	if runtime.GOOS == "windows" {
 		t.Skip("symlinks are handled differently on windows systems")
 	}
 
-	other := "other"
-	otherInModules := filepath.Join(modulesDir, other)
-	if err := os.Mkdir(otherInModules, 0755); err != nil {
+	base := t.TempDir()
+
+	// MacOS quirk:
+	base, err := filepath.EvalSymlinks(base)
+	if err != nil {
 		t.Fatal(err)
 	}
+
+	makeRelativeDir := func(a, b string) string {
+		target := filepath.Join(a, b)
+		if err := os.Mkdir(target, 0755); err != nil {
+			t.Fatal(err)
+		}
+		return target
+	}
+
+	localDir := makeRelativeDir(base, "local")
+	modulesDir := makeRelativeDir(base, "modules")
+	t.Chdir(modulesDir)
+	relDir := "./rel"
+	if err := os.Mkdir(relDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	other := "other"
+	makeRelativeDir(modulesDir, other)
 
 	cases := []struct {
 		name   string
 		source string
-		local  string
 		remote string
+		err    string
 	}{{
 		name:   "dir passthrough",
-		source: "./local",
-		local:  "./local",
-		remote: "./local",
+		source: relDir,
+		remote: relDir,
 	}, {
 		name:   "abs dir passthrough",
 		source: localDir,
-		local:  "file://" + localDir,
 		remote: "file://" + localDir,
 	}, {
 		name:   "abs dir with subdir",
 		source: modulesDir + "//" + other,
-		// When part of a local module chain, we don't perform these module source rewrites
-		local: "file://" + modulesDir + "//" + other,
-		// When part of a remote module chain, we perform these module source rewrites
+		remote: "./" + other,
+	}, {
+		name:   "file0 abs dir with subdir mixcase",
+		source: "FiLe:" + modulesDir + "//" + other,
+		remote: "./" + other,
+	}, {
+		name:   "file0 abs dir with subdir",
+		source: "file:" + modulesDir + "//" + other,
 		remote: "./" + other,
 	}, {
 		name:   "file1 abs dir with subdir",
-		source: "file://" + modulesDir + "//" + other,
-		// When part of a local module chain, we don't perform these module source rewrites
-		local: "file://" + modulesDir + "//" + other,
-		// When part of a remote module chain, we perform these module source rewrites
+		source: "file:/" + modulesDir + "//" + other,
 		remote: "./" + other,
 	}, {
 		name:   "file2 abs dir with subdir",
-		source: "file::" + modulesDir + "//" + other,
-		// When part of a local module chain, we don't perform these module source rewrites
-		local: "file::file://" + modulesDir + "//" + other,
-		// When part of a remote module chain, we perform these module source rewrites
+		source: "file://" + modulesDir + "//" + other,
 		remote: "./" + other,
 	}, {
 		name:   "file3 abs dir with subdir",
-		source: "file::file://" + modulesDir + "//" + other,
-		// When part of a local module chain, we don't perform these module source rewrites
-		local: "file::file://" + modulesDir + "//" + other,
-		// When part of a remote module chain, we perform these module source rewrites
+		source: "file::" + modulesDir + "//" + other,
 		remote: "./" + other,
+	}, {
+		name:   "file4 abs dir with subdir",
+		source: "file::file://" + modulesDir + "//" + other,
+		remote: "./" + other,
+	}, {
+		name:   "glob",
+		source: "file://" + modulesDir + "//" + "oth*",
+		err:    "unable to follow module source",
+	}, {
+		name:   "faild symlink",
+		source: "file://" + modulesDir + "//" + other + "?x=1",
+		err:    "unable to follow module source",
 	}, {
 		name:   "remote passthrough",
 		source: "s3://foo/bar//baz",
-		local:  "s3://foo/bar//baz",
 		remote: "s3://foo/bar//baz",
 	}}
 
 	for _, tc := range cases {
-		t.Run(tc.name+"(local)", func(t *testing.T) {
-			src, err := decodeSourceAddrRaw("module", tc.source, false, hcl.Range{}, nil)
+		t.Run(tc.name+" (local)", func(t *testing.T) {
+			src, diags := decodeSourceAddrRaw("module", tc.source, false, hcl.Range{}, nil)
+			if diags.HasErrors() {
+				t.Fatal(diags.Error())
+			}
+
+			sourceAddr, err := addrs.ParseModuleSource(tc.source)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if src.String() != tc.local {
-				t.Errorf("Expected %q, got %q", tc.local, src.String())
+
+			if src.String() != sourceAddr.String() {
+				t.Errorf("Expected %q, got %q", sourceAddr.String(), src.String())
 			}
 		})
-		t.Run(tc.name+"(remote)", func(t *testing.T) {
-			src, err := decodeSourceAddrRaw("module", tc.source, false, hcl.Range{}, &modulesDir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if src.String() != tc.remote {
-				t.Errorf("Expected %q, got %q", tc.remote, src.String())
+		t.Run(tc.name+" (remote)", func(t *testing.T) {
+			src, diags := decodeSourceAddrRaw("module", tc.source, false, hcl.Range{}, &modulesDir)
+			if tc.err != "" {
+				if !diags.HasErrors() {
+					t.Fatal("Expected error")
+				}
+				if !strings.Contains(diags.Error(), tc.err) {
+					t.Fatalf("Expected error contains %q, got %q", tc.err, diags.Error())
+				}
+			} else {
+				if diags.HasErrors() {
+					t.Fatal(diags.Error())
+				}
+				if src.String() != tc.remote {
+					t.Errorf("Expected %q, got %q", tc.remote, src.String())
+				}
 			}
 		})
 	}
