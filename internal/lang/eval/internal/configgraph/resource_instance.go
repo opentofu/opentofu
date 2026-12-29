@@ -15,6 +15,7 @@ import (
 	"github.com/zclconf/go-cty/cty/convert"
 
 	"github.com/opentofu/opentofu/internal/addrs"
+	"github.com/opentofu/opentofu/internal/lang/evalchecks"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/lang/marks"
@@ -191,6 +192,7 @@ func (ri *ResourceInstance) ReplaceOrder(ctx context.Context) (exprs.FromValue[r
 	rng := ri.CreateBeforeDestroyValuer.ValueSourceRange()
 
 	cbdVal, diags := ri.CreateBeforeDestroyValuer.Value(ctx)
+	diagCtx := exprs.DiagnosticExpressionContext(cbdVal)
 	const errSummary = "Invalid create_before_destroy argument"
 	if cbdVal == cty.NilVal {
 		if !diags.HasErrors() {
@@ -200,29 +202,28 @@ func (ri *ResourceInstance) ReplaceOrder(ctx context.Context) (exprs.FromValue[r
 	}
 	cbdVal, err := convert.Convert(cbdVal, cty.Bool)
 	if err != nil {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(diagCtx(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  errSummary,
 			Detail:   fmt.Sprintf("Unsuitable value for create_before_destroy argument: %s.", tfdiags.FormatError(err)),
-			Subject:  rng.ToHCL().Ptr(),
-		})
+		}))
 		cbdVal = cty.UnknownVal(cty.Bool)
 	}
 	if cbdVal.HasMark(marks.Sensitive) {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(diagCtx(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  errSummary,
 			Detail:   "The create_before_destroy value must not be derived from a sensitive value, because otherwise OpenTofu's proposed changes could imply the sensitive value.\n\nIf you're certain that this result cannot disclose sensitive information, consider using the \"nonsensitive\" function to explicitly allow it.",
-			Subject:  rng.ToHCL().Ptr(),
-		})
+			Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+		}))
 	}
 	if cbdVal.HasMark(marks.Ephemeral) {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(diagCtx(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  errSummary,
 			Detail:   "The create_before_destroy value must not be derived from an ephemeral value, because the ordering decision must be consistent between the plan and apply phases.",
-			Subject:  rng.ToHCL().Ptr(),
-		})
+			Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+		}))
 	}
 	if diags.HasErrors() {
 		cbdVal = exprs.AsEvalError(cbdVal)

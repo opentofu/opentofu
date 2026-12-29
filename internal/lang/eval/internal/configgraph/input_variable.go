@@ -101,14 +101,14 @@ func (i *InputVariable) value(ctx context.Context) (cty.Value, tfdiags.Diagnosti
 	if i.TargetDefaults != nil {
 		rawV = i.TargetDefaults.Apply(rawV)
 	}
+	diagCtx := exprs.DiagnosticExpressionContext(rawV)
 	finalV, err := convert.Convert(rawV, i.TargetType)
 	if err != nil {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(diagCtx(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Invalid value for input variable",
 			Detail:   fmt.Sprintf("Unsuitable value for variable %q: %s.", i.Addr.Variable.Name, tfdiags.FormatError(err)),
-			Subject:  MaybeHCLSourceRange(i.ValueSourceRange()),
-		})
+		}))
 		finalV = exprs.AsEvalError(cty.UnknownVal(i.TargetType.WithoutOptionalAttributesDeep()))
 	}
 
@@ -139,7 +139,7 @@ func (i *InputVariable) value(ctx context.Context) (cty.Value, tfdiags.Diagnosti
 	if i.CompileValidationRules != nil {
 		validationMarks, moreDiags = CheckAllRules(ctx,
 			i.CompileValidationRules(ctx, finalV),
-			func(ruleDeclRange tfdiags.SourceRange, status checks.Status, errMsg string) tfdiags.Diagnostics {
+			func(ruleDeclRange tfdiags.SourceRange, diagCtx exprs.DiagExprContext, status checks.Status, errMsg string) tfdiags.Diagnostics {
 				checks.ReportCheckInContext(ctx, i.Addr, addrs.InputValidation, status, errMsg)
 				var diags tfdiags.Diagnostics
 				if status == checks.StatusFail {
@@ -148,12 +148,12 @@ func (i *InputVariable) value(ctx context.Context) (cty.Value, tfdiags.Diagnosti
 					if valueRange != nil {
 						srcRange = valueRange.ToHCL().Ptr()
 					}
-					diags = diags.Append(&hcl.Diagnostic{
+					diags = diags.Append(diagCtx(&hcl.Diagnostic{
 						Severity: checks.SeverityFromContext(ctx, i.Addr).ToHCL(),
 						Summary:  "Invalid value for variable",
 						Detail:   fmt.Sprintf("%s\n\nThis problem was reported by the validation rule at %s.", errMsg, ruleDeclRange.StartString()),
 						Subject:  srcRange,
-					})
+					}))
 				}
 				return diags
 			},

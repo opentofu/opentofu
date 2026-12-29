@@ -70,6 +70,7 @@ func compileProviderFunctions(
 		maybeProvider, err := configgraph.ProviderInstanceFromValue(pv, reqdProvider.Type)
 		maybeProvider, providerMarks := maybeProvider.Unmark()
 		if err != nil {
+			// TODO better error message with exprs.DiagnosticInExpression
 			diags = diags.Append(err)
 			return fn, diags
 		}

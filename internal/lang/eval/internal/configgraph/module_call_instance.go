@@ -102,14 +102,6 @@ func (m *ModuleCallInstance) InputsValue(ctx context.Context) (cty.Value, tfdiag
 			return cty.DynamicVal, diags
 		}
 		moreDiags := m.Glue.ValidateInputs(ctx, inputsVal)
-		// FIXME: Our "contextual diagnostics" mechanism, where the callee provides
-		// an attribute path and then the caller discovers a suitable source range
-		// for each diagnostic based on information in the body, can only work
-		// when we have direct access to a [hcl.Body], but we intentionally
-		// abstracted that away here. We'll need to find a different design for
-		// contextual diagnostics that can work through the [exprs.Valuer]
-		// abstraction to make a best effort to interpret attribute paths against
-		// whatever the valuer was evaluating.
 		diags = diags.Append(moreDiags)
 		if moreDiags.HasErrors() {
 			return cty.DynamicVal, diags

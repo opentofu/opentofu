@@ -125,6 +125,8 @@ type ConfiguredResourceInstanceObjectMeta struct {
 	OrphanActionReason plans.ResourceInstanceChangeActionReason
 
 	NestedCheckAddr *addrs.AbsCheck
+
+	InConfigBody func(tfdiags.Diagnostics) tfdiags.Diagnostics
 }
 
 // NewDefaultConfiguredInstanceObjectMeta returns a newly-allocated

@@ -76,6 +76,8 @@ func Example_simple() {
 		panic(spew.Sdump(diags.ForRPC()))
 	}
 
+	barV = exprs.WithoutContextMarks(barV)
+
 	fmt.Println(ctydebug.ValueString(barV))
 
 	// Output:

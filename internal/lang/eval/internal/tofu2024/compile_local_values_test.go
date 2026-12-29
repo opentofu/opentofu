@@ -59,6 +59,7 @@ func TestCompileModuleInstanceLocalValues(t *testing.T) {
 			if diags.HasErrors() {
 				t.Errorf("unexpected errors from %q: %s", name, diags.Err())
 			}
+			val = exprs.WithoutContextMarks(val)
 			if got, want := val, wantValue; !want.RawEquals(got) {
 				t.Errorf("wrong value for %q\ngot:  %#v\nwant: %#v", name, got, want)
 			}

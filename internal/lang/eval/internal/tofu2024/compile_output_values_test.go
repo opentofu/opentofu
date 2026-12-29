@@ -201,6 +201,7 @@ func TestCompileModuleInstanceOutputValuesValue(t *testing.T) {
 			} else if gotDiags.HasErrors() {
 				t.Errorf("unexpected failure: %s", gotDiags.Err())
 			}
+			gotValue = exprs.WithoutContextMarks(gotValue)
 			if !test.WantValue.RawEquals(gotValue) {
 				t.Errorf("wrong result\ngot:  %#v\nwant: %#v", gotValue, test.WantValue)
 			}
@@ -290,6 +291,7 @@ func TestCompileModuleInstanceOutputValues(t *testing.T) {
 			if diags.HasErrors() {
 				t.Errorf("unexpected errors from %q: %s", name, diags.Err())
 			}
+			val = exprs.WithoutContextMarks(val)
 			if got, want := val, wantValue; !want.RawEquals(got) {
 				t.Errorf("wrong value for %q\ngot:  %#v\nwant: %#v", name, got, want)
 			}

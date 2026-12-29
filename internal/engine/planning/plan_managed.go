@@ -83,6 +83,11 @@ func (p *planGlue) planDesiredManagedResourceInstance(
 
 	meta := exec.BuildResourceInstanceObjectMeta(inst.Addr.CurrentObject(), configMeta, prevStateInfo.state)
 
+	defer func() {
+		// This only works because of named return values
+		diags = meta.InConfigBody(diags)
+	}()
+
 	// There are various reasons why we might need to defer final planning
 	// of this to a later round. The following is not exhaustive but is a
 	// placeholder to show where deferral might fit in.
