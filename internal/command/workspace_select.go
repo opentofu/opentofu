@@ -81,7 +81,7 @@ func (c WorkspaceSelectCommand) Execute(args *arguments.WorkspaceSelect, view vi
 	diags = diags.Append(backendDiags)
 	if backendDiags.HasErrors() {
 		view.Diagnostics(diags)
-		return 1
+		return ExitStatusFromDiags(diags)
 	}
 
 	// This command will not write state

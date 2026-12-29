@@ -51,7 +51,7 @@ func (c OutputCommand) Execute(args *arguments.Output, view views.Output) int {
 	outputs, diags := c.Outputs(ctx, args.State.StatePath, enc)
 	if diags.HasErrors() {
 		view.Diagnostics(diags)
-		return 1
+		return ExitStatusFromDiags(diags)
 	}
 
 	// Render the view

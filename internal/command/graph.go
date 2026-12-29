@@ -132,7 +132,7 @@ func (c GraphCommand) Execute(args *arguments.Graph, view views.Graph) int {
 		diags = diags.Append(backendDiags)
 		if backendDiags.HasErrors() {
 			view.Diagnostics(diags)
-			return 1
+			return ExitStatusFromDiags(diags)
 		}
 	}
 

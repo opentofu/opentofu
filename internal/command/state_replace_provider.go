@@ -180,7 +180,7 @@ func (c StateReplaceProviderCommand) Execute(args *arguments.StateReplaceProvide
 	diags = diags.Append(backendDiags)
 	if backendDiags.HasErrors() {
 		view.Diagnostics(diags)
-		return 1
+		return ExitStatusFromDiags(diags)
 	}
 
 	// Get schemas, if possible, before writing state

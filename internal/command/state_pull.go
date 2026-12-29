@@ -65,7 +65,7 @@ func (c StatePullCommand) Execute(args *arguments.StatePull, view views.State) i
 	b, backendDiags := c.Backend(ctx, nil, enc.State())
 	if backendDiags.HasErrors() {
 		view.Diagnostics(backendDiags)
-		return 1
+		return ExitStatusFromDiags(backendDiags)
 	}
 
 	// This is a read-only command

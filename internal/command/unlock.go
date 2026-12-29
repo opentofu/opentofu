@@ -77,7 +77,7 @@ func (c UnlockCommand) Execute(args *arguments.Unlock, view views.Unlock) int {
 	diags = diags.Append(backendDiags)
 	if backendDiags.HasErrors() {
 		view.Diagnostics(diags)
-		return 1
+		return ExitStatusFromDiags(diags)
 	}
 
 	// unlocking is read only when looking at state data
