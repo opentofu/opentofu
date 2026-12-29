@@ -12,7 +12,6 @@ import (
 
 	"github.com/apparentlymart/go-workgraph/workgraph"
 	"github.com/hashicorp/hcl/v2"
-	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
@@ -38,7 +37,7 @@ type OnceValuer struct {
 	label     string
 	labelArgs []any
 
-	once  grapheval.Once[cty.Value]
+	once  grapheval.Once[exprs.ValueWithEvalSource]
 	inner exprs.Valuer
 }
 
@@ -48,8 +47,8 @@ func (v *OnceValuer) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagn
 }
 
 // Value implements exprs.Valuer.
-func (v *OnceValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-	return v.once.Do(ctx, func(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (v *OnceValuer) Value(ctx context.Context) (exprs.ValueWithEvalSource, tfdiags.Diagnostics) {
+	return v.once.Do(ctx, func(ctx context.Context) (exprs.ValueWithEvalSource, tfdiags.Diagnostics) {
 		return v.inner.Value(ctx)
 	}, v.inner.ValueSourceRange(), v.label, v.labelArgs...)
 }

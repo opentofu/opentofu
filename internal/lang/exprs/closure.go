@@ -9,7 +9,6 @@ import (
 	"context"
 
 	"github.com/hashicorp/hcl/v2"
-	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
@@ -53,7 +52,7 @@ func (c *Closure) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnost
 // Some [Evalable] implementations block on potentially-time-consuming
 // operations, in which case they should respond gracefully to cancellation
 // of the given context.
-func (c *Closure) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (c *Closure) Value(ctx context.Context) (ValueWithEvalSource, tfdiags.Diagnostics) {
 	return EvalResult(Evaluate(ctx, c.evalable, c.scope))
 }
 
