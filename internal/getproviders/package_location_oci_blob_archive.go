@@ -16,7 +16,7 @@ import (
 	"github.com/hashicorp/go-getter"
 	ociDigest "github.com/opencontainers/go-digest"
 	ociv1 "github.com/opencontainers/image-spec/specs-go/v1"
-	orasContent "oras.land/oras-go/v2/content"
+	orasContent "github.com/oras-project/oras-go/v3/content"
 
 	"github.com/opentofu/opentofu/internal/tracing"
 	"github.com/opentofu/opentofu/internal/tracing/traceattrs"

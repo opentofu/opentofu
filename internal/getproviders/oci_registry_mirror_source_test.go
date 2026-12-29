@@ -21,10 +21,10 @@ import (
 	ociSpecs "github.com/opencontainers/image-spec/specs-go"
 	ociv1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/opentofu/svchost"
-	orasContent "oras.land/oras-go/v2/content"
-	orasOCI "oras.land/oras-go/v2/content/oci"
-	orasErrors "oras.land/oras-go/v2/errdef"
-	orasRegistryErrors "oras.land/oras-go/v2/registry/remote/errcode"
+	orasContent "github.com/oras-project/oras-go/v3/content"
+	orasOCI "github.com/oras-project/oras-go/v3/content/oci"
+	orasErrors "github.com/oras-project/oras-go/v3/errdef"
+	orasRegistryErrors "github.com/oras-project/oras-go/v3/registry/remote/errcode"
 
 	"github.com/opentofu/opentofu/internal/addrs"
 )

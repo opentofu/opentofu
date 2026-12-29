@@ -6,7 +6,7 @@
 package ociauthconfig
 
 import (
-	orasauth "oras.land/oras-go/v2/registry/remote/auth"
+	orascredentials "github.com/oras-project/oras-go/v3/registry/remote/credentials"
 )
 
 type Credentials struct {
@@ -39,8 +39,8 @@ func NewOAuthCredentials(accessToken, refreshToken string) Credentials {
 
 // ToORASCredential converts the credentials into the type expected by the ORAS v2 Go
 // library, which we use to interact with OCI registries.
-func (c *Credentials) ToORASCredential() orasauth.Credential {
-	return orasauth.Credential{
+func (c *Credentials) ToORASCredential() orascredentials.Credential {
+	return orascredentials.Credential{
 		Username:     c.username,
 		Password:     c.password,
 		AccessToken:  c.accessToken,
