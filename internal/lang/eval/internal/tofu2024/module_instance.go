@@ -22,6 +22,7 @@ import (
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/plans"
 	"github.com/opentofu/opentofu/internal/refactoring"
+	"github.com/opentofu/opentofu/internal/resources"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 )
 
@@ -172,8 +173,23 @@ func (c *CompiledModuleInstance) ResourceInstanceObjectMeta(ctx context.Context,
 			}
 		}
 	}
-	// TODO: Implement collection of ancillary metadata like "removed" and "import"
-	// blocks that relate to the requested object.
+
+	// TODO: If any "removed" block relating to this object is present:
+	// - set ret.Want to ResourceInstanceObjectUnwanted
+	// - set ret.ActionIfUnwanted based on the removed block's "destroy" argument
+	// We'll then return early just below if the removed block is in an ancestor
+	// of the module that the object belongs to, or the remaining code can
+	// potentially overwrite Want and ActionIfUnwanted based on the resource
+	// block if we're the module that owns the resource, so that the resource
+	// block takes priority.
+	// (It's the responsibility of some other part of the system to reject there
+	// being both a "removed" and a "resource" block for the same object in the
+	// same module.)
+	//
+	// A "removed" block can also potentially pre-set some other fields, like
+	// PreDeleteProvisioners, so we should either deal with that at the same
+	// time as resolving this TODO or leave behind a new TODO covering the
+	// remaining things.
 
 	if len(relativeModuleInst) != 0 {
 		return ret
@@ -239,6 +255,20 @@ func (c *CompiledModuleInstance) ResourceInstanceObjectMeta(ctx context.Context,
 	// "desired" if it's a non-deposed object.
 	if addr.IsCurrent() {
 		ret.Want = evalglue.ResourceInstanceObjectDesired
+
+		// If we get here then we're definitely in the module that owns this
+		// object, there's definitely a resource block present, and it
+		// definitely declares the current object as desired, in which
+		// case we _always_ have an opinion about the "action if unwanted"
+		// even if it's just implied to be "delete" by default: omitting the
+		// argument and setting it to true are always considered equivalent.
+		actionIfUnwanted, marks := ret.ActionIfUnwanted.Unmark()
+		if action, ok := actionIfUnwanted.ValueOk(); ok && action == resources.IfUnwantedUndecided {
+			ret.ActionIfUnwanted = exprs.WithSourceRange[resources.ActionIfUnwanted]{
+				FromValue:   exprs.Known(resources.IfUnwantedDelete).WithMarks(marks),
+				SourceRange: ret.ActionIfUnwanted.SourceRange,
+			}
+		}
 	}
 
 	// TODO: Should ReplaceOrder actually be modeled as a resource-level

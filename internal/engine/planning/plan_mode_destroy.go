@@ -133,6 +133,14 @@ func (p *planGlueDestroy) PlanDesiredResourceInstance(ctx context.Context, inst 
 	// instance that might appear in the configuration for ephemeral objects
 	// such as provider instances.
 
+	// We need to remember that this particular instance address would have been
+	// desired in normal planning mode, because annoyingly the handling of the
+	// "destroy = false" argument behaves differently for true orphans vs.
+	// forced orphans in destroy mode.
+	p.normalGlue.planCtx.desiredMu.Lock()
+	p.normalGlue.planCtx.wouldBeDesired.Add(inst.Addr)
+	p.normalGlue.planCtx.desiredMu.Unlock()
+
 	// FIXME: The behavior that follows is focused on managed resource
 	// instances. We need to figure out what we ought to do with data resource
 	// instances: just rely on their previous run state here too, or to try

@@ -433,6 +433,7 @@ func mapResourceInstanceObjectReprValue[V1, V2 ValueOrJSONEquivalent](input *Res
 		ConfigDependencies:    input.ConfigDependencies,
 		Dependencies:          input.Dependencies,
 		CreateBeforeDestroy:   input.CreateBeforeDestroy,
+		SkipDestroy:           input.SkipDestroy,
 		Identity:              newIdentity,
 		IdentitySchemaVersion: input.IdentitySchemaVersion,
 	}

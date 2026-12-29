@@ -137,6 +137,10 @@ const (
 	ReplaceDeleteFirst
 )
 
+func (o ReplaceOrder) GoString() string {
+	return fmt.Sprintf("resources.%s", o.String())
+}
+
 type ActionIfUnwanted byte
 
 //go:generate go tool golang.org/x/tools/cmd/stringer -type ActionIfUnwanted -trimprefix IfUnwanted
@@ -153,3 +157,7 @@ const (
 	// IfUnwantedForget represents that an unwanted object should be deleted.
 	IfUnwantedForget
 )
+
+func (iu ActionIfUnwanted) GoString() string {
+	return fmt.Sprintf("resources.IfUnwanted%s", iu.String())
+}

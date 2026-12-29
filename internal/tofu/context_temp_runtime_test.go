@@ -81,6 +81,7 @@ var (
 
 	ExperimentalBugProviderDepsInExecgraph = ExperimentalFlag{"Bug Provider Dependencies Must Compile Into Execgraph", false}
 	ExperimentalBugDataDestroyAndRead      = ExperimentalFlag{"Bug Read Data Resource During Destroy", false}
+	ExperimentalBugUpdateStateMetaInNoOp   = ExperimentalFlag{"Bug Updating State Meta for No-op", false}
 
 	ExperimentalChangeDiagWording     = ExperimentalFlag{"Change Different Diagnostic Wording", false}
 	ExperimentalChangeErrorEarly      = ExperimentalFlag{"Change Detect Error Earlier", false}
@@ -97,7 +98,7 @@ var (
 	ExperimentalFeatureDeprecated    = ExperimentalFlag{"Missing Deprecated", false}
 	ExperimentalFeatureLinting       = ExperimentalFlag{"Missing Linting", false}
 	ExperimentalFeatureRemoved       = ExperimentalFlag{"Missing Removed", false}
-	ExperimentalFeatureSkipDestroy   = ExperimentalFlag{"Missing Lifecycle Destroy", false}
+	ExperimentalFeatureSkipDestroy   = ExperimentalFlag{"Missing Lifecycle Destroy", true}
 	ExperimentalFeatureSelfReference = ExperimentalFlag{"Missing Self Reference", false}
 	ExperimentalFeatureProviderInput = ExperimentalFlag{"Missing Provider Input Prompting", false}
 

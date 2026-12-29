@@ -43,6 +43,14 @@ type planContext struct {
 	// combined with resourceInstanceObjs to replace these fields
 	desiredMu sync.Mutex
 	desired   addrs.Set[addrs.AbsResourceInstance]
+	// wouldBeDesired is an annoying detail of destroy mode planning which
+	// keeps track of which resource instances _would_ be in "desired" if
+	// we were doing normal planning, but were instead forced to be treated
+	// as unwanted because of being in "destroy" mode. This is always empty
+	// outside of destroy planning mode because then desired things are just
+	// treated as desired as normal. This is protected by "desiredMu" along
+	// with "desired".
+	wouldBeDesired addrs.Set[addrs.AbsResourceInstance]
 
 	forceReplace []addrs.AbsResourceInstance
 
@@ -86,6 +94,7 @@ func newPlanContext(evalCtx *eval.EvalContext, prevRoundState *states.State, pro
 		resourceInstObjs: newResourceInstanceObjectsBuilder(),
 		deferred:         addrs.MakeMap[addrs.AbsResourceInstance, struct{}](),
 		desired:          addrs.MakeSet[addrs.AbsResourceInstance](),
+		wouldBeDesired:   addrs.MakeSet[addrs.AbsResourceInstance](),
 		forceReplace:     opts.ForceReplace,
 		recordedMoves:    addrs.MakeMap[addrs.AbsResourceInstance, addrs.AbsResourceInstance](),
 		configuredMoves:  addrs.MakeMap[addrs.AbsResourceInstance, []*moveStep](),
