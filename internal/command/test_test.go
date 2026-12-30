@@ -2031,14 +2031,19 @@ func TestTest_InstanceOverrideWithoutMockProvider(t *testing.T) {
 	view, done = testView(t)
 	meta.View = view
 
-	code := RunCommander(t, TestCommander(), meta, nil)
+	code := RunCommander(t, TestCommander(), meta, []string{"-no-color"})
 	output := done(t)
 	if code != 0 {
 		t.Fatalf("expected status code 0 but got %d: %s", code, output.All())
 	}
 
-	if !strings.Contains(output.Stdout(), "2 passed, 0 failed.") {
-		t.Errorf("output didn't contain expected string %q:\n\n%s\n", "2 passed, 0 failed.",
-			output.All())
+	expected := `main.tftest.hcl... pass
+  run "override_single_instance"... pass
+nonexistent.tftest.hcl... pass
+  run "override_nonexistent_instance"... pass
+
+Success! 2 passed, 0 failed.`
+	if !strings.Contains(output.Stdout(), expected) {
+		t.Errorf("output didn't contain expected string %q:\n\n%s\n", expected, output.All())
 	}
 }
