@@ -37,6 +37,9 @@ func EvaluateEnabledExpression(expr hcl.Expression, hclCtxFunc ContextFunc) (boo
 
 	rawEnabledVal, enabledDiags := expr.Value(hclCtx)
 	diags = diags.Append(enabledDiags)
+	if diags.HasErrors() {
+		return false, diags
+	}
 
 	if rawEnabledVal.HasMark(marks.Sensitive) {
 		diags = diags.Append(&hcl.Diagnostic{
@@ -46,7 +49,7 @@ func EvaluateEnabledExpression(expr hcl.Expression, hclCtxFunc ContextFunc) (boo
 			Subject:     expr.Range().Ptr(),
 			Expression:  expr,
 			EvalContext: hclCtx,
-			Extra:       DiagnosticCausedByUnknown(true),
+			Extra:       DiagnosticCausedByConfidentialValues(true),
 		})
 	}
 
@@ -58,6 +61,7 @@ func EvaluateEnabledExpression(expr hcl.Expression, hclCtxFunc ContextFunc) (boo
 			Subject:     expr.Range().Ptr(),
 			Expression:  expr,
 			EvalContext: hclCtx,
+			Extra:       DiagnosticCausedByConfidentialValues(true),
 		})
 	}
 
@@ -106,6 +110,10 @@ func EvaluateEnabledExpression(expr hcl.Expression, hclCtxFunc ContextFunc) (boo
 	if diags.HasErrors() {
 		return false, diags
 	}
+
+	// Unmark any remaining non-error marks (e.g., custom marks) so True()
+	// cannot panic.
+	enabledVal, _ = enabledVal.Unmark()
 
 	// If we get here then we've eliminated all of the reasons why the
 	// following could potentially panic.

@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/hashicorp/hcl/v2/hcltest"
 	"github.com/opentofu/opentofu/internal/lang/marks"
+	"github.com/opentofu/opentofu/internal/tfdiags"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -53,6 +54,10 @@ func TestEvaluateEnabledExpression_valid(t *testing.T) {
 		"false": {
 			hcltest.MockExprLiteral(cty.BoolVal(false)),
 			false,
+		},
+		"custom mark does not panic": {
+			hcltest.MockExprLiteral(cty.BoolVal(true).Mark("custom")),
+			true,
 		},
 	}
 
@@ -173,6 +178,17 @@ func TestEvaluateEnabledExpression_errors(t *testing.T) {
 				},
 			},
 		},
+		"expression evaluation error returns early": {
+			&hclsyntax.FunctionCallExpr{
+				Name: "no_such_func",
+			},
+			[]WantedError{
+				{
+					"Function calls not allowed",
+					"Functions may not be called here.",
+				},
+			},
+		},
 	}
 
 	for name, test := range tests {
@@ -193,7 +209,30 @@ func TestEvaluateEnabledExpression_errors(t *testing.T) {
 					t.Errorf("%d: wrong description (-want +got):\n%s", i, diff)
 				}
 			}
+		})
+	}
+}
 
+func TestEvaluateEnabledExpression_confidentialMetadata(t *testing.T) {
+	tests := map[string]hcl.Expression{
+		"sensitive": hcltest.MockExprLiteral(cty.BoolVal(true).Mark(marks.Sensitive)),
+		"ephemeral": hcltest.MockExprLiteral(cty.BoolVal(true).Mark(marks.Ephemeral)),
+	}
+
+	for name, expr := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, diags := EvaluateEnabledExpression(expr, mockRefsFunc())
+			if len(diags) != 1 {
+				t.Fatalf("expected 1 diagnostic, got %d: %s", len(diags), spew.Sdump(diags))
+			}
+
+			if !tfdiags.DiagnosticCausedByConfidentialValues(diags[0]) {
+				t.Errorf("expected DiagnosticCausedByConfidentialValues=true for %s", name)
+			}
+
+			if tfdiags.DiagnosticCausedByUnknown(diags[0]) {
+				t.Errorf("expected DiagnosticCausedByUnknown=false for %s", name)
+			}
 		})
 	}
 }
