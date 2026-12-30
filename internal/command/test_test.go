@@ -2010,3 +2010,40 @@ func TestTest_MockProviderImport(t *testing.T) {
 		})
 	}
 }
+
+func TestTest_InstanceOverrideWithoutMockProvider(t *testing.T) {
+	td := t.TempDir()
+	testCopyDir(t, testFixturePath(path.Join("test", "override_instance_no_mock_provider")), td)
+	t.Chdir(td)
+
+	view, done := testView(t)
+	meta := Meta{
+		WorkingDir: workdir.NewDir("."),
+		View:       view,
+	}
+
+	initCode := RunCommander(t, InitCommander(), meta, nil)
+	initOutput := done(t)
+	if initCode != 0 {
+		t.Fatalf("expected status code 0 but got %d: %s", initCode, initOutput.Stderr())
+	}
+
+	view, done = testView(t)
+	meta.View = view
+
+	code := RunCommander(t, TestCommander(), meta, []string{"-no-color"})
+	output := done(t)
+	if code != 0 {
+		t.Fatalf("expected status code 0 but got %d: %s", code, output.All())
+	}
+
+	expected := `main.tftest.hcl... pass
+  run "override_single_instance"... pass
+nonexistent.tftest.hcl... pass
+  run "override_nonexistent_instance"... pass
+
+Success! 2 passed, 0 failed.`
+	if !strings.Contains(output.Stdout(), expected) {
+		t.Errorf("output didn't contain expected string %q:\n\n%s\n", expected, output.All())
+	}
+}
