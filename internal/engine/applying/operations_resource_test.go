@@ -193,7 +193,7 @@ func TestOperationResourceInstanceCurrentMeta(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ops := operationsForTesting(
 				nil, // We're bypassing the state-access operations for this test
-				resourceConfigsForTesting(t, test.Configs, nil),
+				resourceConfigsForTesting(t, test.Configs),
 				nil, // This operation does not modify the state at all
 				nil, // This operation does not need any plugins
 			)
@@ -257,7 +257,6 @@ func TestOperationResourceInstanceDesired(t *testing.T) {
 					Desired: desired,
 				},
 			},
-			nil,
 		),
 		nil, // This operation does not modify the state at all
 		nil, // This operation does not need any plugins

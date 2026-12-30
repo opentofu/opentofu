@@ -125,7 +125,7 @@ func (ops *execOperations) ManagedFinalPlan(
 		}()
 	}
 
-	providerClient, moreDiags := ops.configOracle.ProviderInstance(ctx, providerConfigAddr)
+	providerClient, moreDiags := ops.providers.ProviderInstance(ctx, providerConfigAddr)
 	diags = diags.Append(moreDiags)
 	if diags.HasErrors() {
 		return nil, diags
@@ -378,7 +378,7 @@ func (ops *execOperations) ManagedApply(
 
 	// TODO if action == Update && Prior == Planned && priorMarks != plannedMarks { Update marks and don't bother the provider }
 
-	providerClient, moreDiags := ops.configOracle.ProviderInstance(ctx, providerConfigAddr)
+	providerClient, moreDiags := ops.providers.ProviderInstance(ctx, providerConfigAddr)
 	diags = diags.Append(moreDiags)
 	if diags.HasErrors() {
 		return nil, diags

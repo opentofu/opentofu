@@ -10,7 +10,9 @@ import (
 	"log"
 	"sync"
 
+	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/function"
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/checks"
@@ -68,6 +70,7 @@ func destroyPlan(ctx context.Context, opts *PlanOpts, prevRoundState *states.Sta
 	}
 	// Chicken and egg
 	glue.normalGlue.oracle = oracle
+	glue.normalGlue.providers = plugins.NewManagedProviders(providers, oracle.ProviderInstanceConfig)
 
 	// Treat Checks as refreshOnly planing to build enough config to
 	// start providers from refreshed/updated state values, but not
@@ -183,6 +186,10 @@ func (p *planGlueDestroy) PlanDesiredResourceInstance(ctx context.Context, inst 
 	}
 	return cty.DynamicVal, nil
 
+}
+
+func (p *planGlueDestroy) ConfiguredFunction(ctx context.Context, pf addrs.ProviderFunction, provider addrs.AbsProviderInstanceCorrect, rng hcl.Range) (function.Function, tfdiags.Diagnostics) {
+	return p.normalGlue.ConfiguredFunction(ctx, pf, provider, rng)
 }
 
 func (p *planGlueDestroy) Finalize(ctx context.Context) (*planContextResult, tfdiags.Diagnostics) {

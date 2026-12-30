@@ -13,15 +13,14 @@ import (
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/configgraph"
 	"github.com/opentofu/opentofu/internal/lang/eval/internal/evalglue"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
-	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/tfdiags"
+	"github.com/zclconf/go-cty/cty"
 )
 
 // A PlanningOracle provides information from the configuration that is needed
 // by the planning engine to help orchestrate the planning process.
 type PlanningOracle struct {
-	root      evalglue.CompiledModuleInstance
-	providers *managedProviders
+	root evalglue.CompiledModuleInstance
 }
 
 func (o *PlanningOracle) CheckTarget(ctx context.Context, target addrs.Targetable) {
@@ -159,8 +158,35 @@ func (o *PlanningOracle) ResourceInstanceObjectMeta(ctx context.Context, addr ad
 // the desired state at the same time. In that case the planning phase must
 // report that the "orphaned" resource instance cannot be planned for deletion
 // unless its provider instance is re-added to the configuration.
-func (o *PlanningOracle) ProviderInstance(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (providers.Interface, tfdiags.Diagnostics) {
-	return o.providers.ProviderInstance(ctx, addr)
+func (o *PlanningOracle) ProviderInstanceConfig(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (cty.Value, tfdiags.Diagnostics) {
+	ctx = grapheval.ContextWithNewWorker(ctx)
+
+	providerInst := evalglue.ProviderInstance(ctx, o.root, addr)
+	if providerInst == nil {
+		// This suggests that the provider instance has an invalid
+		// configuration. The main diagnostics for that get returned by
+		// another channel but also return an error, so we just return
+		// nil to prompt the caller to generate its own error saying that
+		// whatever operation the provider was going to be used for cannot
+		// be performed.
+		//
+		// FIXME: This currently doesn't handle the case where there's
+		// an orphan or deposed resource instance object in the previous
+		// run state referring to a provider instance whose configuration
+		// was originally just implied to be empty by the existence of
+		// some resource elsewhere in the configuration. Removing all
+		// desired resource instances for such an implied provider when
+		// there's still at least one object tracked in the state causes
+		// us to return nil, here, whereas we ought to somehow attempt
+		// to perform the implicit empty configuration behavior in that
+		// case too.
+		return cty.NilVal, nil
+	}
+	// We ignore diagnostics here because the CheckAll tree walk should collect
+	// them when it visits the provider instance, and so they'll emerge through
+	// a different path.
+	configVal, _ := providerInst.ConfigValue(ctx)
+	return configgraph.PrepareOutgoingValue(configVal), nil
 }
 
 // CollectImports returns all import statements in the configuration. Currently it only
@@ -177,8 +203,4 @@ func (o *PlanningOracle) CollectImports(ctx context.Context) []*ImportStatement 
 		})
 	}
 	return statements
-}
-
-func (o *PlanningOracle) Close(ctx context.Context) tfdiags.Diagnostics {
-	return o.providers.Close(ctx)
 }

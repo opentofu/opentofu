@@ -18,9 +18,9 @@ import (
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/logging"
 	"github.com/opentofu/opentofu/internal/plans"
-	"github.com/opentofu/opentofu/internal/providers"
 	"github.com/opentofu/opentofu/internal/states"
 	"github.com/opentofu/opentofu/internal/tfdiags"
+	"github.com/zclconf/go-cty/cty"
 )
 
 type execOperations struct {
@@ -62,6 +62,15 @@ type execOperations struct {
 	// plugins are the provider and provisioner plugins we have available for
 	// use during the apply phase.
 	plugins plugins.Plugins
+
+	// providers are the configured provider plugins we are managing during the
+	// apply phase.
+	providers *plugins.ManagedProviders
+
+	// completedexecution is used to signify that execgraph execution has completed.
+	// This allows us to skip opening ephemeral resources that are not needed for
+	// apply operations
+	completedExecution bool
 }
 
 // The main operation methods of execOperations are spread across the separate
@@ -70,7 +79,7 @@ type execOperations struct {
 
 var _ exec.Operations = (*execOperations)(nil)
 
-func compileExecutionGraph(ctx context.Context, plan *plans.Plan, oracle *eval.ApplyOracle, plugins plugins.Plugins, persistState PersistState) (*execgraph.CompiledGraph, *execOperations, tfdiags.Diagnostics) {
+func compileExecutionGraph(ctx context.Context, plan *plans.Plan, oracle *eval.ApplyOracle, basePlugins plugins.Plugins, persistState PersistState) (*execgraph.CompiledGraph, *execOperations, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 
 	execGraph, err := execgraph.UnmarshalGraph(plan.ExecutionGraph)
@@ -103,7 +112,8 @@ func compileExecutionGraph(ctx context.Context, plan *plans.Plan, oracle *eval.A
 	ops.priorState = plan.PriorState.SyncWrapper()
 	ops.workingState = NewPersistingState(plan.PriorState.DeepCopy(), persistState)
 	ops.configOracle = oracle
-	ops.plugins = plugins
+	ops.plugins = basePlugins
+	ops.providers = plugins.NewManagedProviders(basePlugins, oracle.ProviderInstanceConfig)
 
 	return compiledGraph, ops, diags
 }
@@ -126,9 +136,10 @@ func (ops *execOperations) Finish(ctx context.Context, updateOutputs bool) (*sta
 		rootOutputs = ops.configOracle.RootOutputs(ctx)
 	}
 
-	// Close the config oracle (checkAll and providers close)
-	moreDiags := ops.configOracle.Close(ctx)
-	diags = diags.Append(moreDiags)
+	ops.completedExecution = true
+
+	diags = diags.Append(ops.configOracle.CheckAll(ctx))
+	diags = diags.Append(ops.providers.Close(ctx))
 
 	// Take a snapshot of some of our state objects
 	priorState := ops.priorState.Close()
@@ -189,9 +200,9 @@ func (ops *execOperations) Finish(ctx context.Context, updateOutputs bool) (*sta
 type configOracle interface {
 	ResourceInstanceObjectMeta(ctx context.Context, addr addrs.AbsResourceInstanceObject) []eval.ModuleConfiguredResourceInstanceObjectMeta
 	DesiredResourceInstance(ctx context.Context, addr addrs.AbsResourceInstance) (*eval.DesiredResourceInstance, tfdiags.Diagnostics)
-	ProviderInstance(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (providers.Interface, tfdiags.Diagnostics)
+	ProviderInstanceConfig(ctx context.Context, addr addrs.AbsProviderInstanceCorrect) (cty.Value, tfdiags.Diagnostics)
 	RootOutputs(ctx context.Context) eval.RootModuleOutputs
-	Close(ctx context.Context) tfdiags.Diagnostics
+	CheckAll(ctx context.Context) tfdiags.Diagnostics
 }
 
 var _ configOracle = (*eval.ApplyOracle)(nil)

@@ -28,7 +28,7 @@ import (
 	"github.com/opentofu/opentofu/internal/checks"
 	"github.com/opentofu/opentofu/internal/configs"
 	"github.com/opentofu/opentofu/internal/plugins"
-	"github.com/opentofu/opentofu/internal/shared"
+	"github.com/opentofu/opentofu/internal/resources"
 
 	"github.com/opentofu/opentofu/internal/configs/configschema"
 	"github.com/opentofu/opentofu/internal/lang/globalref"
@@ -9848,11 +9848,11 @@ variable "ephemeral_var" {
 // The assertions of this test are quite permissive, because we are not interested in that specifically,
 // but the focus is more on the panic. If the logic panics, the test will fail.
 func TestContext2Plan_ephemeralClosingTimeout(t *testing.T) {
-	oldCloseTimeout := shared.EphemeralResourceCloseTimeout
+	oldCloseTimeout := resources.EphemeralResourceCloseTimeout
 	defer func() {
-		shared.EphemeralResourceCloseTimeout = oldCloseTimeout
+		resources.EphemeralResourceCloseTimeout = oldCloseTimeout
 	}()
-	shared.EphemeralResourceCloseTimeout = 1 * time.Second
+	resources.EphemeralResourceCloseTimeout = 1 * time.Second
 
 	m := testModuleInline(t, map[string]string{
 		"main.tf": `
@@ -9893,7 +9893,7 @@ ephemeral "test_ephemeral_resource" "a" {
 	}
 	p.CloseEphemeralResourceFn = func(request providers.CloseEphemeralResourceRequest) providers.CloseEphemeralResourceResponse {
 		defer func() { callsCh <- struct{}{} }()
-		<-time.After(shared.EphemeralResourceCloseTimeout)
+		<-time.After(resources.EphemeralResourceCloseTimeout)
 		return providers.CloseEphemeralResourceResponse{}
 	}
 

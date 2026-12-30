@@ -52,6 +52,7 @@ func normalPlan(ctx context.Context, opts *PlanOpts, prevRoundState *states.Stat
 	}
 	// Chicken and egg
 	glue.oracle = oracle
+	glue.providers = plugins.NewManagedProviders(providers, oracle.ProviderInstanceConfig)
 
 	moreDiags := glue.CheckTargets(ctx)
 	diags = diags.Append(moreDiags)
