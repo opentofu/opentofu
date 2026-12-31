@@ -9,7 +9,6 @@ import (
 	"context"
 
 	"github.com/hashicorp/hcl/v2"
-	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
@@ -30,7 +29,7 @@ func (l *LocalValue) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagn
 }
 
 // Value implements exprs.Valuer.
-func (l *LocalValue) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (l *LocalValue) Value(ctx context.Context) (exprs.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, l.Addr, "Value")
 	// There aren't really any special rules for a local value: it just
 	// allows authors to associate a value with a name so they can reuse
@@ -41,7 +40,7 @@ func (l *LocalValue) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics)
 	// See TestContext2Plan_dataReferencesResourceIndirectly
 
 	v, diags := l.RawValue.Value(ctx)
-	v = objchange.RemovePendingChangesMark(v)
+	v = v.Project(objchange.RemovePendingChangesMark)
 	return v, diags
 }
 

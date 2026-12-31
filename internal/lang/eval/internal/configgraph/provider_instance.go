@@ -43,7 +43,7 @@ type ProviderInstance struct {
 	// itself.
 	ValidateConfig func(context.Context, cty.Value) tfdiags.Diagnostics
 
-	validatedConfig grapheval.Once[cty.Value]
+	validatedConfig grapheval.Once[exprs.Value]
 }
 
 var _ exprs.Valuer = (*ProviderInstance)(nil)
@@ -63,7 +63,7 @@ func (p *ProviderInstance) StaticCheckTraversal(traversal hcl.Traversal) tfdiags
 }
 
 // Value implements exprs.Valuer.
-func (p *ProviderInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (p *ProviderInstance) Value(ctx context.Context) (exprs.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, p.Addr, "Value")
 	// The value for a provider instance as used in expressions is just an
 	// opaque reference to this object represented as a cty capsule type,
@@ -77,7 +77,8 @@ func (p *ProviderInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagno
 	// appear redundantly for every reference to the provider instance.
 	// Instead, [ProviderInstance.CheckAll] calls
 	// [ProviderInstance.ConfigValue] to expose its diagnostics directly.
-	configVal := diagsHandledElsewhere(p.ConfigValue(ctx))
+	configSrc, _ := p.ConfigValue(ctx)
+	configVal := configSrc.Unwrap()
 
 	// We copy over only the EvalError and resource-instance-reference-related
 	// marks because it would be too conservative to copy others. For example,
@@ -91,7 +92,7 @@ func (p *ProviderInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagno
 	for ri := range ContributingResourceInstances(configVal) {
 		ret = ret.Mark(NewResourceInstanceMark(ri))
 	}
-	return ret, nil
+	return configSrc.Wrap(ret), nil
 }
 
 // ConfigValue returns an object representing the configuration that should
@@ -100,20 +101,20 @@ func (p *ProviderInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagno
 // This value should not bt exposed for references from expressions elsewhere
 // in the configuration. The result is considered private to the provider
 // process that is configured with it.
-func (p *ProviderInstance) ConfigValue(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (p *ProviderInstance) ConfigValue(ctx context.Context) (exprs.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, p.Addr, "ConfigValue")
 	// We use a "Once" here to coalesce to just one ValidateConfig call per
 	// ProviderInstance object, even when multiple callers ask for the
 	// configuration for this instance.
-	return p.validatedConfig.Do(ctx, func(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+	return p.validatedConfig.Do(ctx, func(ctx context.Context) (exprs.Value, tfdiags.Diagnostics) {
 		v, diags := p.ConfigValuer.Value(ctx)
 		if diags.HasErrors() {
-			return cty.DynamicVal, diags
+			return v.Wrap(cty.DynamicVal), diags
 		}
-		moreDiags := p.ValidateConfig(ctx, v)
+		moreDiags := p.ValidateConfig(ctx, v.Unwrap())
 		diags = diags.Append(moreDiags)
 		if diags.HasErrors() {
-			return cty.DynamicVal, diags
+			return v.Wrap(cty.DynamicVal), diags
 		}
 		return v, diags
 	}, p.ConfigValuer.ValueSourceRange(), "Configured Value for %s", p.Addr)

@@ -68,7 +68,7 @@ type InputVariable struct {
 	// re-running whatever logic is behind the [InputVariable.FinalizeValue]
 	// implementation, which might involve side-effects that could produce
 	// different results
-	valueOnce grapheval.Once[cty.Value]
+	valueOnce grapheval.Once[exprs.Value]
 }
 
 var _ exprs.Valuer = (*InputVariable)(nil)
@@ -87,21 +87,19 @@ func (i *InputVariable) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Di
 }
 
 // Value implements exprs.Valuer.
-func (i *InputVariable) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (i *InputVariable) Value(ctx context.Context) (exprs.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, i.Addr, "Value")
-	return i.valueOnce.Do(ctx, func(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-		return i.value(ctx)
-	}, i.ValueSourceRange(), "Value of %s", i.Addr)
+	return i.valueOnce.Do(ctx, i.value, i.ValueSourceRange(), "Value of %s", i.Addr)
 }
-func (i *InputVariable) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (i *InputVariable) value(ctx context.Context) (exprs.Value, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 
 	rawV, moreDiags := i.RawValue.Value(ctx)
 	diags = diags.Append(moreDiags)
 	if i.TargetDefaults != nil {
-		rawV = i.TargetDefaults.Apply(rawV)
+		rawV = rawV.Project(i.TargetDefaults.Apply)
 	}
-	finalV, err := convert.Convert(rawV, i.TargetType)
+	finalV, err := convert.Convert(rawV.Unwrap(), i.TargetType)
 	if err != nil {
 		diags = diags.Append(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
@@ -139,21 +137,16 @@ func (i *InputVariable) value(ctx context.Context) (cty.Value, tfdiags.Diagnosti
 	if i.CompileValidationRules != nil {
 		validationMarks, moreDiags = CheckAllRules(ctx,
 			i.CompileValidationRules(ctx, finalV),
-			func(ruleDeclRange tfdiags.SourceRange, status checks.Status, errMsg string) tfdiags.Diagnostics {
+			func(ruleDeclRange tfdiags.SourceRange, src exprs.Value, status checks.Status, errMsg string) tfdiags.Diagnostics {
 				checks.ReportCheckInContext(ctx, i.Addr, addrs.InputValidation, status, errMsg)
 				var diags tfdiags.Diagnostics
 				if status == checks.StatusFail {
-					var srcRange *hcl.Range
-					valueRange := i.ValueSourceRange()
-					if valueRange != nil {
-						srcRange = valueRange.ToHCL().Ptr()
-					}
-					diags = diags.Append(&hcl.Diagnostic{
+					diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 						Severity: checks.SeverityFromContext(ctx, i.Addr).ToHCL(),
 						Summary:  "Invalid value for variable",
 						Detail:   fmt.Sprintf("%s\n\nThis problem was reported by the validation rule at %s.", errMsg, ruleDeclRange.StartString()),
-						Subject:  srcRange,
-					})
+						Subject:  i.ValueSourceRange().ToHCLPtr(),
+					}))
 				}
 				return diags
 			},
@@ -168,7 +161,7 @@ func (i *InputVariable) value(ctx context.Context) (cty.Value, tfdiags.Diagnosti
 		// reported.
 		finalV = exprs.AsEvalError(cty.UnknownVal(i.TargetType.WithoutOptionalAttributesDeep())).WithMarks(validationMarks)
 	}
-	return finalV.WithMarks(validationMarks), diags
+	return rawV.Wrap(finalV.WithMarks(validationMarks)), diags
 }
 
 // ValueSourceRange implements exprs.Valuer.

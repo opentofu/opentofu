@@ -79,6 +79,13 @@ func SourceRangeFromHCL(hclRange hcl.Range) SourceRange {
 	}
 }
 
+func (r *SourceRange) ToHCLPtr() *hcl.Range {
+	if r == nil {
+		return nil
+	}
+	return r.ToHCL().Ptr()
+}
+
 // ToHCL constructs a HCL Range from the receiving SourceRange. This is the
 // opposite of SourceRangeFromHCL.
 func (r SourceRange) ToHCL() hcl.Range {

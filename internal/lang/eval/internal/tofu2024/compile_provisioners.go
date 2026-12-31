@@ -88,12 +88,13 @@ func compileProvisioner(ctx context.Context,
 			connInfo := cty.NullVal(commShared.ConnectionBlockSupersetSchema.ImpliedType())
 
 			if connBody != nil {
-				var connInfoDiags tfdiags.Diagnostics
-				connInfo, connInfoDiags = exprs.NewClosure(exprs.EvalableHCLBody(connBody, specConn), provScope).Value(ctx)
+				connInfoSrc, connInfoDiags := exprs.NewClosure(exprs.EvalableHCLBody(connBody, specConn), provScope).Value(ctx)
+				connInfo = connInfoSrc.Unwrap()
 				diags = diags.Append(connInfoDiags)
 			}
 			return configgraph.ProvisionerConfig{
-				Value:      config,
+				// TODO pass through source range
+				Value:      config.Unwrap(),
 				Connection: connInfo,
 			}, diags
 		}

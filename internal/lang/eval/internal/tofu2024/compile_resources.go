@@ -312,7 +312,7 @@ func compileModuleInstanceResource(
 					}
 
 					path := traversalToPath(ref.Remaining)
-					for ri := range configgraph.ContributingResourceInstances(refVal) {
+					for ri := range configgraph.ContributingResourceInstances(refVal.Unwrap()) {
 						if !ri.Addr.Resource.Resource.Equal(refAddr) {
 							continue
 						}
@@ -341,7 +341,8 @@ func compileModuleInstanceResource(
 			// the main config body.
 			configValuer := configgraph.ValuerOnce(exprs.DerivedValuerContext(
 				exprs.NewClosure(configEvalable, localScope),
-				func(ctx context.Context, v cty.Value, vDiags tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
+				func(ctx context.Context, src exprs.Value, vDiags tfdiags.Diagnostics) (exprs.Value, tfdiags.Diagnostics) {
+					v := src.Unwrap()
 					// TODO more efficient marking, this does a lot of map garbarge
 					// TODO consider moving provider related marks into here, currently partially impl in configgraph.ResourceInstance.Value
 					if len(repetitionMarks) != 0 {
@@ -375,7 +376,7 @@ func compileModuleInstanceResource(
 						vDiags = vDiags.Append(resourceTypeSchema.Block.ValidateEphemeralReferences(v))
 					}
 
-					return v, vDiags
+					return src.Wrap(v), vDiags
 				},
 			), "Value of %s", instAddr)
 

@@ -58,7 +58,7 @@ type Evalable interface {
 	// fails, but returning an unknown value with a more specific type
 	// constraint can give more opportunities to proactively detect downstream
 	// errors in a single evaluation pass.
-	Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (cty.Value, tfdiags.Diagnostics)
+	Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (Value, tfdiags.Diagnostics)
 
 	// ResultTypeConstraint returns a type constrant that all possible results
 	// from method Evaluate would conform to.
@@ -121,14 +121,19 @@ func EvalableHCLExpression(expr hcl.Expression) Evalable {
 }
 
 // Evaluate implements Evalable.
-func (h hclExpression) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (cty.Value, tfdiags.Diagnostics) {
+func (h hclExpression) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (Value, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 	v, hclDiags := h.expr.Value(hclCtx)
 	diags = diags.Append(hclDiags)
 	if hclDiags.HasErrors() {
 		v = cty.UnknownVal(h.ResultTypeConstraint()).WithSameMarks(v)
 	}
-	return v, diags
+	return Value{
+		wrapped:     v,
+		Subject:     h.expr.Range().Ptr(),
+		Expression:  h.expr,
+		EvalContext: hclCtx,
+	}, diags
 }
 
 // FunctionCalls implements Evalable.
@@ -209,7 +214,7 @@ func EvalableHCLBodyWithDynamicBlocks(body hcl.Body, spec hcldec.Spec) Evalable 
 }
 
 // Evaluate implements Evalable.
-func (h *hclBody) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (cty.Value, tfdiags.Diagnostics) {
+func (h *hclBody) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (Value, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 	body := h.body
 	if h.dynblock {
@@ -223,7 +228,12 @@ func (h *hclBody) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (cty.Va
 	if hclDiags.HasErrors() {
 		v = cty.UnknownVal(h.ResultTypeConstraint()).WithSameMarks(v)
 	}
-	return v, diags
+	return Value{
+		wrapped:     v,
+		Subject:     h.body.MissingItemRange().Ptr(),
+		Body:        h.body,
+		EvalContext: hclCtx,
+	}, diags
 }
 
 // FunctionCalls implements Evalable.
@@ -309,7 +319,7 @@ func (h *hclBodyJustAttributes) EvalableSourceRange() tfdiags.SourceRange {
 }
 
 // Evaluate implements Evalable.
-func (h *hclBodyJustAttributes) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (cty.Value, tfdiags.Diagnostics) {
+func (h *hclBodyJustAttributes) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (Value, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 	attrs, hclDiags := h.body.JustAttributes()
 	diags = diags.Append(hclDiags)
@@ -329,14 +339,20 @@ func (h *hclBodyJustAttributes) Evaluate(ctx context.Context, hclCtx *hcl.EvalCo
 		}
 		retAttrs[name] = val
 	}
+	val := Value{
+		wrapped:     cty.DynamicVal,
+		Subject:     h.body.MissingItemRange().Ptr(),
+		Body:        h.body,
+		EvalContext: hclCtx,
+	}
 	if !typeKnown {
-		return EvalResult(cty.DynamicVal, diags)
+		return EvalResult(val, diags)
 	}
 	// We don't use a top-level EvalError here because we selectively
 	// marked individual attribute values above, and we're confident
 	// that the set of attribute names in this object is correct because
 	// the original JustAttributes call succeeded.
-	return cty.ObjectVal(retAttrs), diags
+	return val.Wrap(cty.ObjectVal(retAttrs)), diags
 }
 
 // FunctionCalls implements Evalable.

@@ -106,7 +106,8 @@ func compileProviderConfig(
 			// the main config body.
 			configValuer := configgraph.ValuerOnce(exprs.DerivedValuerContext(
 				exprs.NewClosure(configEvalable, instanceScope),
-				func(ctx context.Context, v cty.Value, diags tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
+				func(ctx context.Context, src exprs.Value, diags tfdiags.Diagnostics) (exprs.Value, tfdiags.Diagnostics) {
+					v := src.Unwrap()
 					if len(repetitionMarks) != 0 {
 						v = v.WithMarks(repetitionMarks)
 					}
@@ -120,7 +121,7 @@ func compileProviderConfig(
 						diags = diags.Append(configSchema.Block.ValidateEphemeralReferences(v))
 					}
 
-					return v, diags
+					return src.Wrap(v), diags
 				},
 			), "Value of %s", providerAddr)
 

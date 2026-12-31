@@ -90,7 +90,8 @@ func compileModuleInstanceInputVariables(_ context.Context, configs map[string]*
 
 func compileInputVariableValuer(valuesValuer exprs.Valuer, config *configs.Variable, moduleInstAddr addrs.ModuleInstance, missingDefRange *tfdiags.SourceRange) exprs.Valuer {
 	name := config.Name
-	return exprs.DerivedValuer(valuesValuer, func(values cty.Value, _ tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
+	return exprs.DerivedValuer(valuesValuer, func(src exprs.Value, _ tfdiags.Diagnostics) (exprs.Value, tfdiags.Diagnostics) {
+		values := src.Unwrap()
 		// We intentionally avoid passing on the diagnostics from the
 		// "values" valuer here both because they will be about the
 		// entire object rather than the individual attribute we're
@@ -109,7 +110,7 @@ func compileInputVariableValuer(valuesValuer exprs.Valuer, config *configs.Varia
 
 		ty := values.Type()
 		if ty == cty.DynamicPseudoType {
-			return cty.DynamicVal.WithSameMarks(values), diags
+			return src.Wrap(cty.DynamicVal.WithSameMarks(values)), diags
 		}
 		if !ty.IsObjectType() {
 			// Should not get here because the caller should always pass
@@ -121,7 +122,7 @@ func compileInputVariableValuer(valuesValuer exprs.Valuer, config *configs.Varia
 				Detail:   fmt.Sprintf("Input variable values for %s module must be provided as an object value, not %s.", moduleInstAddr, ty.FriendlyName()),
 				Subject:  configgraph.MaybeHCLSourceRange(defRange),
 			})
-			return cty.DynamicVal.WithSameMarks(values), diags
+			return src.Wrap(cty.DynamicVal.WithSameMarks(values)), diags
 		}
 		if values.IsNull() {
 			// Again this suggests a bug in the caller, but we'll handle
@@ -132,7 +133,7 @@ func compileInputVariableValuer(valuesValuer exprs.Valuer, config *configs.Varia
 				Detail:   fmt.Sprintf("The object describing the input values for %s must not be null.", moduleInstAddr),
 				Subject:  configgraph.MaybeHCLSourceRange(defRange),
 			})
-			return cty.DynamicVal.WithSameMarks(values), diags
+			return src.Wrap(cty.DynamicVal.WithSameMarks(values)), diags
 		}
 
 		// "Required" and "Nullable" are related but separate:
@@ -158,9 +159,9 @@ func compileInputVariableValuer(valuesValuer exprs.Valuer, config *configs.Varia
 					Detail:   fmt.Sprintf("Input variable %q is required, and so it must be provided as an argument to this module.", name),
 					Subject:  configgraph.MaybeHCLSourceRange(defRange),
 				})
-				return cty.DynamicVal.WithSameMarks(values), diags
+				return src.Wrap(cty.DynamicVal.WithSameMarks(values)), diags
 			}
-			return config.Default, diags
+			return src.Wrap(config.Default), diags
 		}
 
 		// If we get here then the variable is definitely defined, but we don't
@@ -175,10 +176,10 @@ func compileInputVariableValuer(valuesValuer exprs.Valuer, config *configs.Varia
 					Detail:   fmt.Sprintf("Input variable %q is required and not nullable, and so it cannot be set to null.", name),
 					Subject:  configgraph.MaybeHCLSourceRange(defRange),
 				})
-				return cty.DynamicVal.WithSameMarks(values), diags
+				return src.Wrap(cty.DynamicVal.WithSameMarks(values)), diags
 			}
-			return config.Default, diags
+			return src.Wrap(config.Default), diags
 		}
-		return v, diags
+		return src.Wrap(v), diags
 	})
 }

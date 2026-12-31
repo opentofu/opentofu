@@ -101,7 +101,7 @@ func (m *ModuleCallInstance) InputsValue(ctx context.Context) (cty.Value, tfdiag
 		if diags.HasErrors() {
 			return cty.DynamicVal, diags
 		}
-		moreDiags := m.Glue.ValidateInputs(ctx, inputsVal)
+		moreDiags := m.Glue.ValidateInputs(ctx, inputsVal.Unwrap())
 		// FIXME: Our "contextual diagnostics" mechanism, where the callee provides
 		// an attribute path and then the caller discovers a suitable source range
 		// for each diagnostic based on information in the body, can only work
@@ -114,12 +114,12 @@ func (m *ModuleCallInstance) InputsValue(ctx context.Context) (cty.Value, tfdiag
 		if moreDiags.HasErrors() {
 			return cty.DynamicVal, diags
 		}
-		return inputsVal, diags
+		return inputsVal.Unwrap(), diags
 	}, m.InputsValuer.ValueSourceRange(), "Input values of %s", m.ModuleInstanceAddr)
 }
 
 // Value implements exprs.Valuer.
-func (m *ModuleCallInstance) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (m *ModuleCallInstance) Value(ctx context.Context) (exprs.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, m.ModuleInstanceAddr, "Value")
 	// The actual result value is decided by our caller, which is expected
 	// to know how to actually find, compile, and evaluate the target module.

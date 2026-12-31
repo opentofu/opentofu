@@ -99,8 +99,8 @@ func ProviderInstanceRefValue(inst *ProviderInstance) cty.Value {
 // ProviderInstanceFromValue attempts to extract an instance of the given
 // provider from the given value, returning it if successful or returning
 // an error if not.
-func ProviderInstanceFromValue(v cty.Value, forProvider addrs.Provider) (exprs.FromValue[*ProviderInstance], error) {
-	v, marks := v.UnmarkDeep()
+func ProviderInstanceFromValue(vSrc exprs.Value, forProvider addrs.Provider) (exprs.FromValue[*ProviderInstance], error) {
+	v, marks := vSrc.Unwrap().UnmarkDeep()
 	ty := ProviderInstanceRefType(forProvider)
 	v, err := convert.Convert(v, ty)
 	if err != nil {

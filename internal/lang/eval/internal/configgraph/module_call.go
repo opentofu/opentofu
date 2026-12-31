@@ -88,7 +88,7 @@ type ModuleCall struct {
 
 	// valueResult ensures that we only compute the value of the resource once.
 	// This is primarilly a performance optimization.
-	valueResult grapheval.Once[cty.Value]
+	valueResult grapheval.Once[exprs.Value]
 }
 
 var _ exprs.Valuer = (*ModuleCall)(nil)
@@ -130,8 +130,8 @@ func (c *ModuleCall) SourceArguments(ctx context.Context) (exprs.FromValue[Modul
 	// always return their combined marks even if one is invalid.
 	const sourceDiagSummary = "Invalid module source address"
 	const versionDiagSummary = "Invalid module version constraints"
-	sourceStr, sourceMarks, sourceErr := decodeModuleCallSourceArgumentString(sourceVal, false)
-	versionStr, versionMarks, versionErr := decodeModuleCallSourceArgumentString(versionVal, true)
+	sourceStr, sourceMarks, sourceErr := decodeModuleCallSourceArgumentString(sourceVal.Unwrap(), false)
+	versionStr, versionMarks, versionErr := decodeModuleCallSourceArgumentString(versionVal.Unwrap(), true)
 	allMarks := make(cty.ValueMarks)
 	maps.Copy(allMarks, sourceMarks)
 	maps.Copy(allMarks, versionMarks)
@@ -156,12 +156,11 @@ func (c *ModuleCall) SourceArguments(ctx context.Context) (exprs.FromValue[Modul
 			detail = fmt.Sprintf("Unsuitable value for module source address: %s.", tfdiags.FormatError(err))
 		}
 		if detail != "" {
-			diags = diags.Append(&hcl.Diagnostic{
+			diags = diags.Append(sourceVal.Diagnostic(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  sourceDiagSummary,
 				Detail:   detail,
-				Subject:  MaybeHCLSourceRange(c.SourceAddrValuer.ValueSourceRange()),
-			})
+			}))
 		}
 	}
 	if versionErr != nil {
@@ -184,12 +183,11 @@ func (c *ModuleCall) SourceArguments(ctx context.Context) (exprs.FromValue[Modul
 			detail = fmt.Sprintf("Unsuitable value for module version constraints: %s.", tfdiags.FormatError(err))
 		}
 		if detail != "" {
-			diags = diags.Append(&hcl.Diagnostic{
+			diags = diags.Append(versionVal.Diagnostic(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  versionDiagSummary,
 				Detail:   detail,
-				Subject:  MaybeHCLSourceRange(c.SourceAddrValuer.ValueSourceRange()),
-			})
+			}))
 		}
 	}
 	if diags.HasErrors() {
@@ -198,12 +196,11 @@ func (c *ModuleCall) SourceArguments(ctx context.Context) (exprs.FromValue[Modul
 
 	sourceAddr, err := addrs.ParseModuleSource(sourceStr)
 	if err != nil {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(sourceVal.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  sourceDiagSummary,
 			Detail:   fmt.Sprintf("Cannot use %q as module source address: %s.", sourceStr, tfdiags.FormatError(err)),
-			Subject:  MaybeHCLSourceRange(c.SourceAddrValuer.ValueSourceRange()),
-		})
+		}))
 		return exprs.Unknown[ModuleSourceArguments]().WithMarks(allMarks), diags
 	}
 	// If the specified source address is a relative path then we need to
@@ -231,12 +228,11 @@ func (c *ModuleCall) SourceArguments(ctx context.Context) (exprs.FromValue[Modul
 		if versionStr != "" {
 			vs, err := versions.MeetingConstraintsStringRuby(versionStr)
 			if err != nil {
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(versionVal.Diagnostic(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  versionDiagSummary,
 					Detail:   fmt.Sprintf("Cannot use %q as module version constraints: %s.", versionStr, tfdiags.FormatError(err)),
-					Subject:  MaybeHCLSourceRange(c.VersionConstraintValuer.ValueSourceRange()),
-				})
+				}))
 				return exprs.Unknown[ModuleSourceArguments]().WithMarks(allMarks), diags
 			}
 			allowedVersions = vs
@@ -245,12 +241,11 @@ func (c *ModuleCall) SourceArguments(ctx context.Context) (exprs.FromValue[Modul
 		}
 	} else {
 		if versionStr != "" {
-			diags = diags.Append(&hcl.Diagnostic{
+			diags = diags.Append(versionVal.Diagnostic(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  versionDiagSummary,
 				Detail:   fmt.Sprintf("Module source address %q does not support version constraints.", sourceAddr),
-				Subject:  MaybeHCLSourceRange(c.VersionConstraintValuer.ValueSourceRange()),
-			})
+			}))
 			return exprs.Unknown[ModuleSourceArguments]().WithMarks(allMarks), diags
 		}
 	}
@@ -294,8 +289,11 @@ func (c *ModuleCall) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagn
 }
 
 // Value implements exprs.Valuer.
-func (c *ModuleCall) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-	return c.valueResult.Do(ctx, c.value, &c.DeclRange, "Value of %s", c.Addr)
+func (c *ModuleCall) Value(ctx context.Context) (exprs.Value, tfdiags.Diagnostics) {
+	return c.valueResult.Do(ctx, func(ctx context.Context) (exprs.Value, tfdiags.Diagnostics) {
+		val, diags := c.value(ctx)
+		return exprs.WrapValue(val, c.ValueSourceRange()), diags
+	}, &c.DeclRange, "Value of %s", c.Addr)
 }
 func (c *ModuleCall) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, c.Addr, "Value")

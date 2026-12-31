@@ -15,6 +15,7 @@ import (
 	"github.com/zclconf/go-cty/cty/convert"
 
 	"github.com/opentofu/opentofu/internal/addrs"
+	"github.com/opentofu/opentofu/internal/lang/evalchecks"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/lang/marks"
@@ -120,7 +121,7 @@ type ResourceInstance struct {
 	// re-running whatever logic is behind the [ResourceInstance.Glue]
 	// implementation, which might involve side-effects that could produce
 	// different results
-	valueOnce grapheval.Once[cty.Value]
+	valueOnce grapheval.Once[exprs.Value]
 }
 
 // ResourceInstanceAttributePath describes a (possibly empty) attribute path
@@ -147,7 +148,7 @@ func (ri *ResourceInstance) StaticCheckTraversal(traversal hcl.Traversal) tfdiag
 // ConfigValue returns the object value representing the for this resource
 // instance, which should be used to represent the "desired state" when planning
 // changes to this resource instance.
-func (ri *ResourceInstance) ConfigValue(ctx context.Context) (v cty.Value, diags tfdiags.Diagnostics) {
+func (ri *ResourceInstance) ConfigValue(ctx context.Context) (v exprs.Value, diags tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, ri.Addr, "ConfigValue")
 
 	// TODO: Preconditions? Or should that be handled in the parent [Resource]
@@ -167,7 +168,7 @@ func (ri *ResourceInstance) ConfigValue(ctx context.Context) (v cty.Value, diags
 		// with an unknown value placeholder so that the external process
 		// responsible for providing the result value can assume that it
 		// will only ever receive validated configuration values.
-		return exprs.AsEvalError(cty.DynamicVal), diags
+		return configVal.Wrap(exprs.AsEvalError(cty.DynamicVal)), diags
 	}
 
 	return configVal, diags
@@ -190,7 +191,8 @@ func (ri *ResourceInstance) ReplaceOrder(ctx context.Context) (exprs.FromValue[r
 	}
 	rng := ri.CreateBeforeDestroyValuer.ValueSourceRange()
 
-	cbdVal, diags := ri.CreateBeforeDestroyValuer.Value(ctx)
+	cbdSrc, diags := ri.CreateBeforeDestroyValuer.Value(ctx)
+	cbdVal := cbdSrc.Unwrap()
 	const errSummary = "Invalid create_before_destroy argument"
 	if cbdVal == cty.NilVal {
 		if !diags.HasErrors() {
@@ -200,29 +202,28 @@ func (ri *ResourceInstance) ReplaceOrder(ctx context.Context) (exprs.FromValue[r
 	}
 	cbdVal, err := convert.Convert(cbdVal, cty.Bool)
 	if err != nil {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(cbdSrc.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  errSummary,
 			Detail:   fmt.Sprintf("Unsuitable value for create_before_destroy argument: %s.", tfdiags.FormatError(err)),
-			Subject:  rng.ToHCL().Ptr(),
-		})
+		}))
 		cbdVal = cty.UnknownVal(cty.Bool)
 	}
 	if cbdVal.HasMark(marks.Sensitive) {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(cbdSrc.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  errSummary,
 			Detail:   "The create_before_destroy value must not be derived from a sensitive value, because otherwise OpenTofu's proposed changes could imply the sensitive value.\n\nIf you're certain that this result cannot disclose sensitive information, consider using the \"nonsensitive\" function to explicitly allow it.",
-			Subject:  rng.ToHCL().Ptr(),
-		})
+			Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+		}))
 	}
 	if cbdVal.HasMark(marks.Ephemeral) {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(cbdSrc.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  errSummary,
 			Detail:   "The create_before_destroy value must not be derived from an ephemeral value, because the ordering decision must be consistent between the plan and apply phases.",
-			Subject:  rng.ToHCL().Ptr(),
-		})
+			Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
+		}))
 	}
 	if diags.HasErrors() {
 		cbdVal = exprs.AsEvalError(cbdVal)
@@ -240,10 +241,11 @@ func (ri *ResourceInstance) ReplaceOrder(ctx context.Context) (exprs.FromValue[r
 }
 
 // Value implements exprs.Valuer.
-func (ri *ResourceInstance) Value(ctx context.Context) (v cty.Value, diags tfdiags.Diagnostics) {
+func (ri *ResourceInstance) Value(ctx context.Context) (v exprs.Value, diags tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, ri.Addr, "Value")
-	return ri.valueOnce.Do(ctx, func(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-		configVal, diags := ri.ConfigValue(ctx)
+	return ri.valueOnce.Do(ctx, func(ctx context.Context) (exprs.Value, tfdiags.Diagnostics) {
+		configSrc, diags := ri.ConfigValue(ctx)
+		configVal := configSrc.Unwrap()
 
 		preconditionMarks, preDiags := CheckAllRulesDefault(ctx, ri.Addr, addrs.ResourcePrecondition, ri.Preconditions(ctx, configVal), ri.ValueSourceRange())
 		diags = diags.Append(preDiags)
@@ -298,7 +300,7 @@ func (ri *ResourceInstance) Value(ctx context.Context) (v cty.Value, diags tfdia
 		// support of. Refer to the documentation of the ResultValue method
 		// for details on what we're expecting this to do.
 		resultVal, moreDiags := ri.Glue.ResultValue(ctx, configVal, providerInst, riDeps)
-		diags = diags.Append(moreDiags)
+		diags = diags.Append(configSrc.InConfigBody(moreDiags, ri.Addr.String()))
 
 		// Postconditions, and transfer [ResourceInstanceMark] marks from
 		// the check rule expressions onto resultVal because the presence of
@@ -316,7 +318,7 @@ func (ri *ResourceInstance) Value(ctx context.Context) (v cty.Value, diags tfdia
 			resultVal = exprs.AsEvalError(cty.DynamicVal).WithSameMarks(resultVal)
 		}
 
-		return exprs.EvalResult(resultVal, diags)
+		return exprs.EvalResult(configSrc.Wrap(resultVal), diags)
 	}, ri.ConfigValuer.ValueSourceRange(), "Value of %s", ri.Addr)
 }
 
