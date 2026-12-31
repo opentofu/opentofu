@@ -59,7 +59,7 @@ func TestCompileModuleInstanceLocalValues(t *testing.T) {
 			if diags.HasErrors() {
 				t.Errorf("unexpected errors from %q: %s", name, diags.Err())
 			}
-			if got, want := val, wantValue; !want.RawEquals(got) {
+			if got, want := val.Unwrap(), wantValue; !want.RawEquals(got) {
 				t.Errorf("wrong value for %q\ngot:  %#v\nwant: %#v", name, got, want)
 			}
 			if got, want := lv.Addr, moduleInstAddr.LocalValue(name); got.String() != want.String() {

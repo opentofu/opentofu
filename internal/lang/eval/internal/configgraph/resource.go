@@ -81,7 +81,7 @@ type Resource struct {
 
 	// valueResult ensures that we only compute the value of the resource once.
 	// This is primarilly a performance optimization.
-	valueResult grapheval.Once[cty.Value]
+	valueResult grapheval.Once[exprs.Value]
 }
 
 var _ exprs.Valuer = (*Resource)(nil)
@@ -131,10 +131,10 @@ func (r *Resource) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnos
 }
 
 // Value implements exprs.Valuer.
-func (r *Resource) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (r *Resource) Value(ctx context.Context) (exprs.Value, tfdiags.Diagnostics) {
 	return r.valueResult.Do(ctx, r.value, &r.DeclRange, "Value of %s", r.Addr)
 }
-func (r *Resource) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (r *Resource) value(ctx context.Context) (exprs.Value, tfdiags.Diagnostics) {
 	ctx = withDebugAddr(ctx, r.Addr, "Value")
 	selection, diags := r.decideInstances(ctx)
 	if diags.HasErrors() && selection == nil {
@@ -142,9 +142,9 @@ func (r *Resource) value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
 		// dependency cycle, then it won't produce any result at all, but we
 		// still want to let the diagnostics propagate upwards so that the
 		// error gets reported.
-		return exprs.AsEvalError(cty.DynamicVal), diags
+		return exprs.WrapValue(cty.DynamicVal, r.ValueSourceRange()).AsEvalError(), diags
 	}
-	return valueForInstances(ctx, selection), diags
+	return exprs.WrapValue(valueForInstances(ctx, selection), r.ValueSourceRange()), diags
 }
 
 // ValueSourceRange implements exprs.Valuer.
@@ -169,11 +169,11 @@ func (r *Resource) ActionIfUnwanted(ctx context.Context) (exprs.WithSourceRange[
 	rng := r.DeleteWhenUnwantedValuer.ValueSourceRange()
 
 	val, diags := r.DeleteWhenUnwantedValuer.Value(ctx)
-	if val == cty.NilVal {
+	if val.Unwrap() == cty.NilVal {
 		if !diags.HasErrors() {
 			panic("DeleteWhenUnwantedValuer returned cty.NilVal without errors")
 		}
-		val = exprs.AsEvalError(cty.DynamicVal) // just so the rest of this can run without crashing
+		val = val.Wrap(exprs.AsEvalError(cty.DynamicVal)) // just so the rest of this can run without crashing
 	}
 
 	ret, moreDiags := prepareDestroyIfUnwanted(fmt.Sprintf("Resource %s", r.Addr), val, rng)
@@ -191,26 +191,25 @@ func (r *Resource) PreventDestroy(ctx context.Context) (exprs.WithSourceRange[bo
 	}
 	rng := r.PreventDestroyValuer.ValueSourceRange()
 
-	preventDestroyVal, diags := r.PreventDestroyValuer.Value(ctx)
-	if preventDestroyVal == cty.NilVal {
+	preventDestroySrc, diags := r.PreventDestroyValuer.Value(ctx)
+	if preventDestroySrc.Unwrap() == cty.NilVal {
 		if !diags.HasErrors() {
 			panic("PreventDestroyValuer returned cty.NilVal without errors")
 		}
-		preventDestroyVal = exprs.AsEvalError(cty.DynamicVal) // just so the rest of this can run without crashing
+		preventDestroySrc = preventDestroySrc.Wrap(exprs.AsEvalError(cty.DynamicVal)) // just so the rest of this can run without crashing
 	}
 
 	const errSummary = "Invalid value for prevent_destroy"
-	preventDestroyVal, err := convert.Convert(preventDestroyVal, cty.Bool)
+	preventDestroyVal, err := convert.Convert(preventDestroySrc.Unwrap(), cty.Bool)
 	if err != nil {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(preventDestroySrc.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  errSummary,
 			Detail: fmt.Sprintf(
 				"Resource instance %s has an invalid value for its prevent_destroy argument: %s.",
 				r.Addr.String(), tfdiags.FormatError(err),
 			),
-			Subject: rng.ToHCL().Ptr(),
-		})
+		}))
 		return exprs.WithSourceRange[bool]{FromValue: exprs.Unknown[bool](), SourceRange: rng}, diags
 	}
 	// TODO deprecated handling
@@ -221,26 +220,25 @@ func (r *Resource) PreventDestroy(ctx context.Context) (exprs.WithSourceRange[bo
 	for mark := range pdMarks {
 		switch mark {
 		case marks.Sensitive:
-			diags = diags.Append(&hcl.Diagnostic{
+			diags = diags.Append(preventDestroySrc.Diagnostic(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  errSummary,
 				Detail: fmt.Sprintf(
 					"Resource instance %s has a sensitive value for its prevent_destroy argument, which is invalid because it would cause OpenTofu to disclose the sensitive value by whether deletion is blocked.\n\nIf you know this value is not sensitive in practice, consider using the nonsensitive function to declare that.",
 					r.Addr.String(),
 				),
-				Subject: rng.ToHCL().Ptr(),
-				Extra:   evalchecks.DiagnosticCausedByConfidentialValues(true),
-			})
+				Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
+			}))
 		case marks.Ephemeral:
-			diags = diags.Append(&hcl.Diagnostic{
+			diags = diags.Append(preventDestroySrc.Diagnostic(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  errSummary,
 				Detail: fmt.Sprintf(
 					"Resource instance %s has an ephemeral value for its prevent_destroy argument, which is invalid because the decision for whether it's okay to destroy instances of this resource instance must stay consistent between plan and apply.",
 					r.Addr.String(),
 				),
-				Subject: rng.ToHCL().Ptr(),
-			})
+				Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
+			}))
 		default:
 			// This is a generic error message just to make sure that we'll
 			// fail if a new kind of mark gets added in future which we've
@@ -248,15 +246,14 @@ func (r *Resource) PreventDestroy(ctx context.Context) (exprs.WithSourceRange[bo
 			// kind then we should add a new case for it above, even if the
 			// behavior is to do absolutely nothing because that mark is
 			// allowed in prevent_destroy.
-			diags = diags.Append(&hcl.Diagnostic{
+			diags = diags.Append(preventDestroySrc.Diagnostic(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  errSummary,
 				Detail: fmt.Sprintf(
 					"Resource instance %s has a prevent_destroy value derived from something that isn't allowed for deciding whether a resource instance may be destroyed (has internal mark %#v). The fact that OpenTofu cannot give more details about this is a bug, so please report it!",
 					r.Addr.String(), mark,
 				),
-				Subject: rng.ToHCL().Ptr(),
-			})
+			}))
 		}
 	}
 	if preventDestroyVal.IsNull() {
@@ -266,15 +263,14 @@ func (r *Resource) PreventDestroy(ctx context.Context) (exprs.WithSourceRange[bo
 		// expression and doesn't require a reader to know what the default
 		// is, so we'll require that to make life easier for a future maintainer
 		// that isn't necessarily familiar with the prevent_destroy behavior yet.
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(preventDestroySrc.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  errSummary,
 			Detail: fmt.Sprintf(
 				"Resource %s has prevent_destroy set to null. When making a dynamic decision to allow destroy, use false instead.",
 				r.Addr,
 			),
-			Subject: rng.ToHCL().Ptr(),
-		})
+		}))
 		// We'll still return a valid value so that downstream work can continue
 		// despite the error.
 		preventDestroyVal = cty.False.WithSameMarks(preventDestroyVal)
@@ -333,23 +329,22 @@ func (r *Resource) CheckAll(ctx context.Context) tfdiags.Diagnostics {
 // "Resource instance aws_instance.example[0]" describing what exactly this
 // destroy argument was associated with, suitable for appearing at the start
 // of a sentence as the subject of that sentence.
-func prepareDestroyIfUnwanted(noun string, val cty.Value, rng *tfdiags.SourceRange) (exprs.WithSourceRange[resources.ActionIfUnwanted], tfdiags.Diagnostics) {
+func prepareDestroyIfUnwanted(noun string, src exprs.Value, rng *tfdiags.SourceRange) (exprs.WithSourceRange[resources.ActionIfUnwanted], tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 
-	val = PrepareOutgoingValue(val)
+	val := PrepareOutgoingValue(src.Unwrap())
 
 	const errSummary = "Invalid value for \"destroy\" argument"
 	val, err := convert.Convert(val, cty.Bool)
 	if err != nil {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  errSummary,
 			Detail: fmt.Sprintf(
 				"%s has an invalid value for its \"destroy\" argument: %s.",
 				noun, tfdiags.FormatError(err),
 			),
-			Subject: rng.ToHCL().Ptr(),
-		})
+		}))
 		return exprs.WithSourceRange[resources.ActionIfUnwanted]{
 			FromValue:   exprs.Unknown[resources.ActionIfUnwanted]().Mark(exprs.EvalError),
 			SourceRange: rng,
@@ -361,26 +356,25 @@ func prepareDestroyIfUnwanted(noun string, val cty.Value, rng *tfdiags.SourceRan
 	for mark := range valMarks {
 		switch mark {
 		case marks.Sensitive:
-			diags = diags.Append(&hcl.Diagnostic{
+			diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  errSummary,
 				Detail: fmt.Sprintf(
 					"%s has a sensitive value for its \"destroy\" argument, which is invalid because it would cause OpenTofu to disclose the sensitive value by whether it proposes deleting or forgetting.\n\nIf you know this value is not sensitive in practice, consider using the nonsensitive function to declare that.",
 					noun,
 				),
-				Subject: rng.ToHCL().Ptr(),
-				Extra:   evalchecks.DiagnosticCausedByConfidentialValues(true),
-			})
+				Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
+			}))
 		case marks.Ephemeral:
-			diags = diags.Append(&hcl.Diagnostic{
+			diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  errSummary,
 				Detail: fmt.Sprintf(
 					"%s has an ephemeral value for its \"destroy\" argument, which is invalid because the decision for whether to delete or forget objects belonging to this resource must stay consistent between plan and apply.",
 					noun,
 				),
-				Subject: rng.ToHCL().Ptr(),
-			})
+				Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
+			}))
 		default:
 			// This is a generic error message just to make sure that we'll
 			// fail if a new kind of mark gets added in future which we've
@@ -388,15 +382,14 @@ func prepareDestroyIfUnwanted(noun string, val cty.Value, rng *tfdiags.SourceRan
 			// kind then we should add a new case for it above, even if the
 			// behavior is to do absolutely nothing because that mark is
 			// allowed in "destroy".
-			diags = diags.Append(&hcl.Diagnostic{
+			diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  errSummary,
 				Detail: fmt.Sprintf(
 					"%s has a \"destroy\" value derived from something that isn't allowed for deciding whether to delete or forget (has internal mark %#v). The fact that OpenTofu cannot give more details about this is a bug, so please report it!",
 					noun, mark,
 				),
-				Subject: rng.ToHCL().Ptr(),
-			})
+			}))
 		}
 	}
 	ret, _ := exprs.DeriveFromValue(val, func(v cty.Value) (resources.ActionIfUnwanted, error) {

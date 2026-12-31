@@ -233,47 +233,45 @@ func newProviderInstanceRefValuer(
 			exprs.EvalableHCLExpression(ref.KeyExpression),
 			keyScope,
 		)
-		instanceKeyValuer = exprs.DerivedValuer(instanceKeyValuer, func(keyVal cty.Value, diags tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
+		instanceKeyValuer = exprs.DerivedValuer(instanceKeyValuer, func(keySrc exprs.Value, diags tfdiags.Diagnostics) (exprs.Value, tfdiags.Diagnostics) {
 			if diags.HasErrors() {
-				return keyVal, diags
+				return keySrc, diags
 			}
 
+			keyVal := keySrc.Unwrap()
 			if keyVal.HasMark(marks.Sensitive) {
-				return keyVal, diags.Append(&hcl.Diagnostic{
+				return keySrc, diags.Append(keySrc.Diagnostic(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  "Invalid provider instance key",
 					Detail:   "A provider instance key must not be derived from a sensitive value.",
-					Subject:  instanceKeyValuer.ValueSourceRange().ToHCL().Ptr(),
 					Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
-				})
+				}))
 			}
 			if keyVal.HasMark(marks.Ephemeral) {
-				return keyVal, diags.Append(&hcl.Diagnostic{
+				return keySrc, diags.Append(keySrc.Diagnostic(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  "Invalid provider instance key",
 					Detail:   "A provider instance key must not be derived from an ephemeral value.",
-					Subject:  instanceKeyValuer.ValueSourceRange().ToHCL().Ptr(),
 					Extra:    evalchecks.DiagnosticCausedByConfidentialValues(true),
-				})
+				}))
 			}
 			if keyVal.IsNull() {
-				return keyVal, diags.Append(&hcl.Diagnostic{
+				return keySrc, diags.Append(keySrc.Diagnostic(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  "Invalid provider instance key",
 					Detail:   "A provider instance key must not be null.",
-					Subject:  instanceKeyValuer.ValueSourceRange().ToHCL().Ptr(),
-				})
+				}))
 			}
 			if !keyVal.IsKnown() {
-				return keyVal, diags.Append(&hcl.Diagnostic{
+				return keySrc, diags.Append(keySrc.Diagnostic(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  "Invalid provider instance key",
 					Detail:   "The provider instance key depends on values that cannot be determined until apply, and so OpenTofu cannot select a provider instance to create a plan for this resource instance.",
-					Subject:  instanceKeyValuer.ValueSourceRange().ToHCL().Ptr(),
-				})
+					Extra:    evalchecks.DiagnosticCausedByUnknown(true),
+				}))
 			}
 
-			return keyVal, diags
+			return keySrc, diags
 		})
 	}
 
@@ -302,76 +300,75 @@ func (s *sidechannelProviderInstanceRefValuer) StaticCheckTraversal(traversal hc
 }
 
 // Value implements exprs.Valuer.
-func (s *sidechannelProviderInstanceRefValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (s *sidechannelProviderInstanceRefValuer) Value(ctx context.Context) (exprs.Value, tfdiags.Diagnostics) {
 	return s.value(ctx, true)
 }
 
 // value allows us to only check the "last" provider in the lookup chain for missing key value expressions.
-func (s *sidechannelProviderInstanceRefValuer) value(ctx context.Context, directProviderReferenceRequired bool) (cty.Value, tfdiags.Diagnostics) {
-	var firstVal cty.Value
+func (s *sidechannelProviderInstanceRefValuer) value(ctx context.Context, directProviderReferenceRequired bool) (exprs.Value, tfdiags.Diagnostics) {
+	var firstSrc exprs.Value
 	var diags tfdiags.Diagnostics
 	if sideChannelProvider, ok := s.mainValuer.(*sidechannelProviderInstanceRefValuer); ok {
-		firstVal, diags = sideChannelProvider.value(ctx, false)
+		firstSrc, diags = sideChannelProvider.value(ctx, false)
 	} else {
-		firstVal, diags = s.mainValuer.Value(ctx)
+		firstSrc, diags = s.mainValuer.Value(ctx)
 	}
 	if diags.HasErrors() {
-		return exprs.AsEvalError(cty.DynamicVal), diags
+		return exprs.EvalResult(firstSrc.Wrap(cty.DynamicVal), diags)
 	}
 
+	firstVal := firstSrc.Unwrap()
 	firstTy := firstVal.Type()
 	if configgraph.IsProviderInstanceRefType(firstTy) {
 		if s.instanceKeyValuer != nil {
-			diags = diags.Append(&hcl.Diagnostic{
+			diags = diags.Append(firstSrc.Diagnostic(&hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Invalid provider instance reference",
 				Detail:   fmt.Sprintf("Provider configuration %s does not use for_each, so a reference to it must not include an instance key.", s.localAddr),
 				Subject:  s.sourceRange,
-			})
-			return exprs.AsEvalError(cty.DynamicVal), diags
+			}))
+			return exprs.EvalResult(firstSrc.Wrap(cty.DynamicVal), diags)
 		}
-		return firstVal, diags
+		return firstSrc, diags
 	} else if firstTy.IsObjectType() {
 		if s.instanceKeyValuer == nil {
 			if directProviderReferenceRequired {
 				// Configuration error, user did not specify a key expression where required
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(firstSrc.Diagnostic(&hcl.Diagnostic{
 					Severity: hcl.DiagError,
 					Summary:  "Invalid provider instance reference",
 					Detail:   fmt.Sprintf("Provider configuration %s uses for_each, so a reference to it must specify which instance to select using syntax like %s[\"example\"].", s.localAddr, s.localAddr),
-					Subject:  s.sourceRange,
-				})
-				return exprs.AsEvalError(cty.DynamicVal), diags
+				}))
+				return exprs.EvalResult(firstSrc.Wrap(cty.DynamicVal), diags)
 			}
-			return firstVal, diags
+			return firstSrc, diags
 		}
-		keyVal, moreDiags := s.instanceKeyValuer.Value(ctx)
+		keySrc, moreDiags := s.instanceKeyValuer.Value(ctx)
 		diags = diags.Append(moreDiags)
 		if moreDiags.HasErrors() {
-			return exprs.AsEvalError(cty.DynamicVal), diags
+			return exprs.EvalResult(firstSrc.Wrap(cty.DynamicVal), diags)
 		}
 		// We'll use HCL's "index" implementation here so that it'll treat
 		// things the same way as HCL would normally treat its index operator
 		// in a dynamic expression context, and return the same errors we're
 		// familiar with.
-		finalVal, hclDiags := hcl.Index(firstVal, keyVal, configgraph.MaybeHCLSourceRange(s.instanceKeyValuer.ValueSourceRange()))
+		finalVal, hclDiags := hcl.Index(firstVal, keySrc.Unwrap(), configgraph.MaybeHCLSourceRange(s.instanceKeyValuer.ValueSourceRange()))
 		diags = diags.Append(hclDiags)
 		if hclDiags.HasErrors() {
-			return exprs.AsEvalError(cty.DynamicVal), diags
+			return exprs.EvalResult(firstSrc.Wrap(cty.DynamicVal), diags)
 		}
-		return finalVal, diags
+		return firstSrc.Wrap(finalVal), diags
 	} else {
 		// In this weird sidechannel land, firstVal should be either a single
 		// provider instance reference or an object caused by using for_each
 		// in the provider config block. Anything else represents a bug in
 		// whatever built s.mainValuer.
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(firstSrc.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Invalid provider instance reference",
 			Detail:   fmt.Sprintf("The provider reference expression %s produced %#v instead of a provider reference. This is a bug in OpenTofu.", s.localAddr, firstTy),
-			Subject:  s.sourceRange,
-		})
-		return exprs.AsEvalError(cty.DynamicVal), diags
+		}))
+		return exprs.EvalResult(firstSrc.Wrap(cty.DynamicVal), diags)
 
 	}
 }

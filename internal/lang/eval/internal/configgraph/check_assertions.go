@@ -11,7 +11,6 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/opentofu/opentofu/internal/addrs"
-	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/grapheval"
 	"github.com/opentofu/opentofu/internal/tfdiags"
 	"github.com/zclconf/go-cty/cty"
@@ -32,7 +31,7 @@ func (c *CheckAssertions) assert(ctx context.Context) (cty.ValueMarks, tfdiags.D
 	return c.valueOnce.Do(ctx, func(ctx context.Context) (cty.ValueMarks, tfdiags.Diagnostics) {
 		if c.NestedResource != nil {
 			val, _ := c.NestedResource(ctx).Value(ctx)
-			if exprs.IsEvalError(val) {
+			if val.IsEvalError() {
 				// Reporting the check failure is already handled by the engine due to the inability
 				// to get the resource diags here in the apply engine.
 				return MarksFromAllRules(ctx, c.Assertions), nil

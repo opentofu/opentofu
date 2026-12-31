@@ -105,7 +105,8 @@ func (c *ConfigInstance) BuildPlanningOracle(ctx context.Context, glue PlanGlue)
 		// We ignore diagnostics here because the CheckAll tree walk should collect
 		// them when it visits the provider instance, and so they'll emerge through
 		// a different path.
-		configVal, _ := providerInst.ConfigValue(ctx)
+		configSrc, _ := providerInst.ConfigValue(ctx)
+		configVal := configSrc.Unwrap()
 		return configgraph.PrepareOutgoingValue(configVal), nil
 	})
 

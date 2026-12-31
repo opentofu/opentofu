@@ -41,7 +41,7 @@ type Valuer interface {
 	// fails, but returning an unknown value with a more specific type
 	// constraint can give more opportunities to proactively detect downstream
 	// errors in a single evaluation pass.
-	Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics)
+	Value(ctx context.Context) (Value, tfdiags.Diagnostics)
 
 	// StaticCheckTraversal checks whether the given relative traversal would
 	// be valid to apply to all values that the ExprValue method could possibly
@@ -64,6 +64,65 @@ type Valuer interface {
 	//
 	// Returns nil for a valuer that does not come from configuration.
 	ValueSourceRange() *tfdiags.SourceRange
+}
+
+type Value struct {
+	wrapped cty.Value
+
+	Subject     *hcl.Range
+	Expression  hcl.Expression
+	Body        hcl.Body
+	EvalContext *hcl.EvalContext
+}
+
+func WrapValue[R *hcl.Range | *tfdiags.SourceRange](val cty.Value, subject R) Value {
+	if tfSubject, ok := any(subject).(*tfdiags.SourceRange); ok {
+		return Value{
+			wrapped: val,
+			Subject: tfSubject.ToHCLPtr(),
+		}
+	} else {
+		return Value{
+			wrapped: val,
+			Subject: any(subject).(*hcl.Range),
+		}
+	}
+}
+
+func (s Value) Unwrap() cty.Value {
+	return s.wrapped
+}
+
+func (s Value) Wrap(val cty.Value) Value {
+	s.wrapped = val
+	return s
+}
+
+func (s Value) Project(fn func(cty.Value) cty.Value) Value {
+	return s.Wrap(fn(s.wrapped))
+}
+
+func (s Value) AsEvalError() Value {
+	return s.Project(AsEvalError)
+}
+func (s Value) IsEvalError() bool {
+	return IsEvalError(s.wrapped)
+}
+
+func (s Value) Diagnostic(diag *hcl.Diagnostic) *hcl.Diagnostic {
+	diag.Expression = s.Expression
+	diag.EvalContext = s.EvalContext
+	if diag.Subject == nil {
+		diag.Subject = s.Subject
+	}
+	return diag
+}
+
+func (s Value) InConfigBody(diags tfdiags.Diagnostics, name string) tfdiags.Diagnostics {
+	if s.Body != nil {
+		diags = diags.InConfigBody(s.Body, name)
+	}
+	return diags
 }
 
 // ConstantValuer returns a [Valuer] that always succeeds and returns exactly
@@ -114,8 +173,8 @@ func (c constantValuer) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Di
 }
 
 // Value implements Valuer.
-func (c constantValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-	return c.v, nil
+func (c constantValuer) Value(ctx context.Context) (Value, tfdiags.Diagnostics) {
+	return WrapValue(c.v, c.sourceRange), nil
 }
 
 // ValueSourceRange implements Valuer.
@@ -142,8 +201,8 @@ func (f forcedErrorValuer) StaticCheckTraversal(traversal hcl.Traversal) tfdiags
 }
 
 // Value implements Valuer.
-func (f forcedErrorValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
-	return EvalResult(cty.DynamicVal, f.diags)
+func (f forcedErrorValuer) Value(ctx context.Context) (Value, tfdiags.Diagnostics) {
+	return f.Evaluate(ctx, nil)
 }
 
 // ValueSourceRange implements Valuer.
@@ -158,8 +217,8 @@ func (f forcedErrorValuer) EvalableSourceRange() tfdiags.SourceRange {
 }
 
 // Evaluate implements Evalable.
-func (f forcedErrorValuer) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (cty.Value, tfdiags.Diagnostics) {
-	return EvalResult(cty.DynamicVal, f.diags)
+func (f forcedErrorValuer) Evaluate(ctx context.Context, hclCtx *hcl.EvalContext) (Value, tfdiags.Diagnostics) {
+	return EvalResult(WrapValue(cty.DynamicVal, f.sourceRange), f.diags)
 }
 
 // FunctionCalls implements Evalable.
@@ -182,10 +241,10 @@ func (f forcedErrorValuer) ResultTypeConstraint() cty.Type {
 // whatever that returns.
 //
 // The source range of the returned valuer is the same as the source valuer.
-func DerivedValuer(source Valuer, project func(cty.Value, tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics)) Valuer {
+func DerivedValuer(source Valuer, project func(Value, tfdiags.Diagnostics) (Value, tfdiags.Diagnostics)) Valuer {
 	return derivedValuer{
 		source,
-		func(_ context.Context, v cty.Value, diags tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics) {
+		func(_ context.Context, v Value, diags tfdiags.Diagnostics) (Value, tfdiags.Diagnostics) {
 			// We just discard the context argument in this case.
 			return project(v, diags)
 		},
@@ -195,13 +254,13 @@ func DerivedValuer(source Valuer, project func(cty.Value, tfdiags.Diagnostics) (
 // DerivedValuerContext is a variant of [DerivedValuer] for situations where
 // the projection function needs to perform additional evaluation and therefore
 // needs access to a properly-annotated [context.Context] to evaluate in.
-func DerivedValuerContext(source Valuer, project func(context.Context, cty.Value, tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics)) Valuer {
+func DerivedValuerContext(source Valuer, project func(context.Context, Value, tfdiags.Diagnostics) (Value, tfdiags.Diagnostics)) Valuer {
 	return derivedValuer{source, project}
 }
 
 type derivedValuer struct {
 	source  Valuer
-	project func(context.Context, cty.Value, tfdiags.Diagnostics) (cty.Value, tfdiags.Diagnostics)
+	project func(context.Context, Value, tfdiags.Diagnostics) (Value, tfdiags.Diagnostics)
 }
 
 // StaticCheckTraversal implements Valuer.
@@ -212,7 +271,7 @@ func (d derivedValuer) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Dia
 }
 
 // Value implements Valuer.
-func (d derivedValuer) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (d derivedValuer) Value(ctx context.Context) (Value, tfdiags.Diagnostics) {
 	v, diags := d.source.Value(ctx)
 	return d.project(ctx, v, diags)
 }
