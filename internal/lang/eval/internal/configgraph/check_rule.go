@@ -16,6 +16,7 @@ import (
 
 	"github.com/opentofu/opentofu/internal/addrs"
 	"github.com/opentofu/opentofu/internal/checks"
+	"github.com/opentofu/opentofu/internal/lang/evalchecks"
 	"github.com/opentofu/opentofu/internal/lang/exprs"
 	"github.com/opentofu/opentofu/internal/lang/marks"
 	"github.com/opentofu/opentofu/internal/tfdiags"
@@ -64,38 +65,37 @@ type CheckRule struct {
 	DeclSourceRange tfdiags.SourceRange
 }
 
-func (r *CheckRule) Check(ctx context.Context) (checks.Status, cty.ValueMarks, tfdiags.Diagnostics) {
-	rawResult, diags := r.ConditionValuer.Value(ctx)
+func (r *CheckRule) Check(ctx context.Context) (checks.Status, cty.ValueMarks, exprs.ValueSource, tfdiags.Diagnostics) {
+	rawResult, src, diags := r.ConditionValuer.Value(ctx)
 	rawResult, resultMarks := rawResult.Unmark()
 	if diags.HasErrors() {
 		resultMarks[exprs.EvalError] = struct{}{}
-		return checks.StatusError, resultMarks, diags
+		return checks.StatusError, resultMarks, src, diags
 	}
 	rawResult, err := convert.Convert(rawResult, cty.Bool)
 	if err == nil && rawResult.IsNull() {
 		err = fmt.Errorf("value must not be null")
 	}
 	if err != nil {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Invalid check condition",
 			Detail:   fmt.Sprintf("Invalid result for check condition expression: %s.", tfdiags.FormatError(err)),
-			Subject:  r.ConditionValuer.ValueSourceRange().ToHCL().Ptr(),
-		})
+		}))
 		resultMarks[exprs.EvalError] = struct{}{}
-		return checks.StatusError, resultMarks, diags
+		return checks.StatusError, resultMarks, src, diags
 	}
 	if !rawResult.IsKnown() {
-		return checks.StatusUnknown, resultMarks, diags
+		return checks.StatusUnknown, resultMarks, src, diags
 	}
 	if rawResult.True() {
-		return checks.StatusPass, resultMarks, diags
+		return checks.StatusPass, resultMarks, src, diags
 	}
-	return checks.StatusFail, resultMarks, diags
+	return checks.StatusFail, resultMarks, src, diags
 }
 
 func (r *CheckRule) ErrorMessage(ctx context.Context) (string, tfdiags.Diagnostics) {
-	rawResult, diags := r.ErrorMessageValuer.Value(ctx)
+	rawResult, src, diags := r.ErrorMessageValuer.Value(ctx)
 	if diags.HasErrors() {
 		return "", diags
 	}
@@ -105,35 +105,25 @@ func (r *CheckRule) ErrorMessage(ctx context.Context) (string, tfdiags.Diagnosti
 		err = fmt.Errorf("value must not be null")
 	}
 	if err == nil && rawResult.HasMark(marks.Sensitive) {
-		// TODO: Also annotate the diagnostic with the "caused by sensitive"
-		// annotation, so that the diagnostic renderer can describe where
-		// the sensitive values might have come from.
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagWarning,
 			Summary:  "Error message refers to sensitive values",
 			Detail: `The error expression used to explain this condition refers to sensitive values, so OpenTofu will not display the resulting message.
 
 You can correct this by removing references to sensitive values, or by carefully using the nonsensitive() function if the expression will not reveal the sensitive data.`,
-			Subject: r.ErrorMessageValuer.ValueSourceRange().ToHCL().Ptr(),
-			//Expression:  expr,
-			//EvalContext: hclCtx,
-		})
+			Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
+		}))
 		errMsg = "This check failed, but has an invalid error message as described in the other accompanying messages."
 	}
 	if err == nil && rawResult.HasMark(marks.Ephemeral) {
-		// TODO: Also annotate the diagnostic with the "caused by ephemeral"
-		// annotation, so that the diagnostic renderer can describe where
-		// the sensitive values might have come from.
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagWarning,
 			Summary:  "Error message refers to ephemeral values",
 			Detail: `The error expression used to explain this condition refers to ephemeral values, so OpenTofu will not display the resulting message.
 
 You can correct this by removing references to ephemeral values or by utilizing the builtin ephemeralasnull() function.`,
-			Subject: r.ErrorMessageValuer.ValueSourceRange().ToHCL().Ptr(),
-			//Expression:  expr,
-			//EvalContext: hclCtx,
-		})
+			Extra: evalchecks.DiagnosticCausedByConfidentialValues(true),
+		}))
 		errMsg = "This check failed, but has an invalid error message as described in the other accompanying messages."
 	}
 	if err == nil && !rawResult.IsKnown() {
@@ -147,12 +137,11 @@ You can correct this by removing references to ephemeral values or by utilizing 
 		errMsg = "This check failed, but has an invalid error message as described in the other accompanying messages."
 	}
 	if err != nil {
-		diags = diags.Append(&hcl.Diagnostic{
+		diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Invalid error message for check",
 			Detail:   fmt.Sprintf("Invalid result for error message expression: %s.", tfdiags.FormatError(err)),
-			Subject:  r.ErrorMessageValuer.ValueSourceRange().ToHCL().Ptr(),
-		})
+		}))
 	}
 	if errMsg != "" || err != nil {
 		return errMsg, diags
@@ -197,17 +186,17 @@ func (r *CheckRule) DeclRange() tfdiags.SourceRange {
 // returned by handleResult. A caller should typically transfer all of
 // the returned marks to whatever values were being checked to reflect
 // that the final value was effectively "derived from" the check results.
-func CheckAllRules(ctx context.Context, rules iter.Seq[*CheckRule], handleResult func(ruleDeclRange tfdiags.SourceRange, status checks.Status, errMsg string) tfdiags.Diagnostics) (cty.ValueMarks, tfdiags.Diagnostics) {
+func CheckAllRules(ctx context.Context, rules iter.Seq[*CheckRule], handleResult func(ruleDeclRange tfdiags.SourceRange, src exprs.ValueSource, status checks.Status, errMsg string) tfdiags.Diagnostics) (cty.ValueMarks, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 	marks := make(cty.ValueMarks)
 	for rule := range rules {
-		status, moreMarks, moreDiags := rule.Check(ctx)
+		status, moreMarks, src, moreDiags := rule.Check(ctx)
 		maps.Copy(marks, moreMarks)
 		diags = diags.Append(moreDiags)
 		// Always evaluate error message for validation purposes
 		errMsg, moreDiags := rule.ErrorMessage(ctx)
 		diags = diags.Append(moreDiags)
-		moreDiags = handleResult(rule.DeclSourceRange, status, errMsg)
+		moreDiags = handleResult(rule.DeclSourceRange, src, status, errMsg)
 		diags = diags.Append(moreDiags)
 	}
 	return marks, diags
@@ -225,7 +214,7 @@ func CheckAllRulesDefault(ctx context.Context, addr addrs.Checkable, checkType a
 	}
 	return CheckAllRules(ctx,
 		rules,
-		func(ruleDeclRange tfdiags.SourceRange, status checks.Status, errMsg string) tfdiags.Diagnostics {
+		func(ruleDeclRange tfdiags.SourceRange, src exprs.ValueSource, status checks.Status, errMsg string) tfdiags.Diagnostics {
 			checks.ReportCheckInContext(ctx, addr, checkType, status, errMsg)
 			if !checks.ContextHasSeverity(ctx) {
 				// We don't report checks results in certain operations (static eval, validate)
@@ -233,7 +222,7 @@ func CheckAllRulesDefault(ctx context.Context, addr addrs.Checkable, checkType a
 			}
 			var diags tfdiags.Diagnostics
 			if status == checks.StatusFail {
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 					Severity: checks.SeverityFromContext(ctx, addr).ToHCL(),
 					Summary:  checkType.Description() + " failed",
 					Detail:   fmt.Sprintf("%s\n\nThis problem was reported by the %s at %s.", errMsg, errType, ruleDeclRange.StartString()),
@@ -241,20 +230,18 @@ func CheckAllRulesDefault(ctx context.Context, addr addrs.Checkable, checkType a
 					Extra: &addrs.CheckRuleDiagnosticExtra{
 						CheckRule: addrs.NewCheckRule(addr, checkType, 0),
 					},
-				})
+				}))
 			} else if status == checks.StatusUnknown && checkType == addrs.CheckAssertion {
 				// Check assertions warn if a status is unknown.
-				diags = diags.Append(&hcl.Diagnostic{
+				diags = diags.Append(src.Diagnostic(&hcl.Diagnostic{
 					Severity: hcl.DiagWarning,
 					Summary:  fmt.Sprintf("%s known after apply", checkType.Description()),
 					Detail:   "The condition could not be evaluated at this time, a result will be known when this plan is applied.",
 					Subject:  ruleDeclRange.ToHCL().Ptr(),
-					//Expression:  rule.Condition,
-					//EvalContext: hclCtx,
 					Extra: &addrs.CheckRuleDiagnosticExtra{
 						CheckRule: addrs.NewCheckRule(addr, checkType, 0),
 					},
-				})
+				}))
 			}
 			return diags
 		},
@@ -266,7 +253,7 @@ func CheckAllRulesDefault(ctx context.Context, addr addrs.Checkable, checkType a
 func MarksFromAllRules(ctx context.Context, rules iter.Seq[*CheckRule]) cty.ValueMarks {
 	marks, _ := CheckAllRules(ctx,
 		rules,
-		func(ruleDeclRange tfdiags.SourceRange, status checks.Status, errMsg string) tfdiags.Diagnostics {
+		func(ruleDeclRange tfdiags.SourceRange, src exprs.ValueSource, status checks.Status, errMsg string) tfdiags.Diagnostics {
 			return nil
 		},
 	)

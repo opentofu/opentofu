@@ -54,7 +54,7 @@ func MaybeHCLSourceRange(maybeRng *tfdiags.SourceRange) *hcl.Range {
 //
 // The body of this function is straightforward but we call it intentionally so
 // that uses of it are clearly connected with this documentation.
-func diagsHandledElsewhere(v cty.Value, diags tfdiags.Diagnostics) cty.Value {
+func diagsHandledElsewhere(v cty.Value, src exprs.ValueSource, diags tfdiags.Diagnostics) cty.Value {
 	if diags.HasErrors() {
 		// If the value was derived from a failing expression evaluation then
 		// this mark would probably already be present anyway, but we'll

@@ -53,7 +53,7 @@ func (c *Closure) StaticCheckTraversal(traversal hcl.Traversal) tfdiags.Diagnost
 // Some [Evalable] implementations block on potentially-time-consuming
 // operations, in which case they should respond gracefully to cancellation
 // of the given context.
-func (c *Closure) Value(ctx context.Context) (cty.Value, tfdiags.Diagnostics) {
+func (c *Closure) Value(ctx context.Context) (cty.Value, ValueSource, tfdiags.Diagnostics) {
 	return EvalResult(Evaluate(ctx, c.evalable, c.scope))
 }
 

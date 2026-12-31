@@ -125,7 +125,7 @@ func TestPrepareDestroyIfUnwanted(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.Value.GoString(), func(t *testing.T) {
 			t.Logf("testing %#v", test.Value)
-			gotWithSourceRange, gotDiags := prepareDestroyIfUnwanted("Test case", test.Value, &tfdiags.SourceRange{
+			gotWithSourceRange, gotDiags := prepareDestroyIfUnwanted("Test case", test.Value, exprs.ValueSource{Subject: &hcl.Range{Filename: "test.tofu"}}, &tfdiags.SourceRange{
 				Filename: "test.tofu",
 			})
 			if gotWithSourceRange.SourceRange == nil || gotWithSourceRange.SourceRange.Filename != "test.tofu" {
