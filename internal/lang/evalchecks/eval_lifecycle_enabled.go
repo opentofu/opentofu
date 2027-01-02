@@ -37,6 +37,9 @@ func EvaluateEnabledExpression(expr hcl.Expression, hclCtxFunc ContextFunc) (boo
 
 	rawEnabledVal, enabledDiags := expr.Value(hclCtx)
 	diags = diags.Append(enabledDiags)
+	if diags.HasErrors() {
+		return false, diags
+	}
 
 	if rawEnabledVal.HasMark(marks.Sensitive) {
 		diags = diags.Append(&hcl.Diagnostic{
